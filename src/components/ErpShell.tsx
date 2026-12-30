@@ -1,0 +1,226 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  LayoutGrid,
+  PlusCircle,
+  FileText,
+  DollarSign,
+  Menu,
+  X,
+  Moon,
+  Sun,
+} from "lucide-react";
+
+const OPERATIONS_NAV = [
+  { href: "/dashboard", label: "Dashboard", icon: LayoutGrid },
+  { href: "/orders/new", label: "New Order", icon: PlusCircle },
+  { href: "/orders", label: "All Orders", icon: FileText },
+];
+
+const SETTINGS_NAV = [
+  { href: "/pricing", label: "Profit Settings", icon: DollarSign },
+];
+
+export function ErpShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("adaredi_erp_theme");
+    const initial: "dark" | "light" = saved === "light" ? "light" : "dark";
+    setTheme(initial);
+    document.documentElement.classList.toggle("dark", initial === "dark");
+  }, []);
+
+  const toggleTheme = () => {
+    const next: "dark" | "light" = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.classList.toggle("dark", next === "dark");
+    window.localStorage.setItem("adaredi_erp_theme", next);
+  };
+
+  const isActive = (href: string) => {
+    if (href === "/dashboard") {
+      return pathname === "/" || pathname === "/dashboard";
+    }
+    if (href === "/orders") {
+      return (
+        pathname === "/orders" ||
+        (pathname.startsWith("/orders/") && pathname !== "/orders/new")
+      );
+    }
+    return pathname === href;
+  };
+
+  const renderNav = (onClick?: () => void) => (
+    <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto" aria-label="Main navigation">
+      <div>
+        <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Operations
+        </div>
+        <div className="space-y-1">
+          {OPERATIONS_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onClick}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+                  active
+                    ? "bg-sage text-white shadow-sm"
+                    : "text-muted hover:text-ink hover:bg-oat"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <div className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Settings
+        </div>
+        <div className="space-y-1">
+          {SETTINGS_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onClick}
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+                  active
+                    ? "bg-sage text-white shadow-sm"
+                    : "text-muted hover:text-ink hover:bg-oat"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    </nav>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-oat text-ink">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-cream border-r border-sand fixed inset-y-0 left-0 z-30">
+        <div className="px-5 py-5 border-b border-sand flex items-center gap-3">
+          <Link href="/dashboard" className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-sage text-white flex items-center justify-center font-editorial text-2xl font-bold leading-none">
+              a.
+            </div>
+            <div>
+              <div className="text-sm font-bold tracking-tight text-ink">
+                ADAREDI
+              </div>
+              <div className="text-[11px] text-muted">
+                Orders &amp; Profit Hub
+              </div>
+            </div>
+          </Link>
+        </div>
+
+        {renderNav()}
+
+        <div className="p-4 border-t border-sand space-y-3">
+          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-oat border border-sand/80">
+            <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-ink">System Active</div>
+              <div className="text-[11px] text-muted">Live Profit Tracking</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="w-full erp-btn-secondary text-xs py-2 justify-between px-3.5"
+            aria-label="Toggle color mode"
+          >
+            <span className="flex items-center gap-2">
+              {theme === "dark" ? (
+                <Moon className="w-3.5 h-3.5 text-sage" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>{theme === "dark" ? "Dark Mode" : "Light Mode"}</span>
+            </span>
+            <span className="text-[10px] uppercase tracking-wider text-muted font-semibold">
+              {theme === "dark" ? "ON" : "OFF"}
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Header */}
+      <header className="lg:hidden fixed top-0 inset-x-0 h-14 bg-cream border-b border-sand z-30 flex items-center justify-between px-4">
+        <Link href="/dashboard" className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-sage text-white flex items-center justify-center font-editorial text-xl font-bold">
+            a.
+          </div>
+          <span className="font-bold text-sm tracking-tight">ADAREDI</span>
+        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="p-2 rounded-lg border border-sand text-ink"
+            aria-label="Toggle theme"
+          >
+            {theme === "dark" ? (
+              <Sun className="w-4 h-4 text-amber-400" />
+            ) : (
+              <Moon className="w-4 h-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="p-2 rounded-lg border border-sand text-ink"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/50"
+          onClick={() => setMobileOpen(false)}
+        >
+          <div
+            className="w-64 bg-cream h-full flex flex-col border-r border-sand"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-sand font-bold text-sm text-ink">
+              ADAREDI • Orders &amp; Profit Hub
+            </div>
+            {renderNav(() => setMobileOpen(false))}
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1 lg:pl-64 pt-14 lg:pt-0 min-w-0">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}

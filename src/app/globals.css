@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-cream: 255 255 255;
+    --color-oat: 244 245 247;
+    --color-sand: 228 231 236;
+    --color-stone: 152 162 179;
+    --color-ink: 15 23 42;
+    --color-muted: 100 116 139;
+    --color-sage: 37 99 235;        /* #2563EB royal blue primary */
+    --color-sage-dark: 29 78 216;   /* #1D4ED8 hover blue */
+    --color-sage-light: 239 246 255;/* #EFF6FF soft blue tint */
+    --color-terracotta: 225 29 72;
+    --color-terracotta-dark: 190 18 60;
+    --color-terracotta-light: 255 241 242;
+    color-scheme: light;
+  }
+
+  html.dark {
+    --color-cream: 17 24 39;        /* #111827 elevated surface */
+    --color-oat: 11 15 25;          /* #0B0F19 deep obsidian canvas */
+    --color-sand: 31 41 55;         /* #1F2937 crisp slate border */
+    --color-stone: 107 114 128;     /* #6B7280 placeholder */
+    --color-ink: 243 244 246;       /* #F3F4F6 crisp primary text */
+    --color-muted: 156 163 175;     /* #9CA3AF secondary text */
+    --color-sage: 59 130 246;       /* #3B82F6 vibrant blue accent */
+    --color-sage-dark: 37 99 235;   /* #2563EB hover blue */
+    --color-sage-light: 23 37 84;   /* #172554 deep navy blue tint */
+    --color-terracotta: 251 113 133;/* #FB7185 rose accent */
+    --color-terracotta-dark: 244 63 94;
+    --color-terracotta-light: 76 5 25;
+    color-scheme: dark;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    background-color: rgb(var(--color-oat));
+    color: rgb(var(--color-ink));
+  }
+
+  body {
+    @apply bg-oat text-ink font-sans antialiased selection:bg-sage selection:text-white;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.02em;
+  }
+}
+
+.erp-card {
+  @apply bg-cream border border-sand/90 rounded-2xl shadow-card;
+}
+
+.erp-input {
+  @apply w-full rounded-xl border border-sand bg-cream px-3.5 py-2 text-sm text-ink placeholder:text-stone focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/20 transition;
+}
+
+.erp-btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-sage px-4 py-2 text-sm font-medium text-white hover:bg-sage-dark disabled:opacity-50 transition shadow-sm;
+}
+
+.erp-btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-sand bg-cream px-4 py-2 text-sm font-medium text-ink hover:bg-oat disabled:opacity-50 transition;
+}
+
+/* Ensure any residual bg-white surfaces adapt cleanly in dark mode */
+html.dark .bg-white {
+  background-color: rgb(var(--color-cream)) !important;
+}
+
+html.dark .bg-amber-50\/70 {
+  background-color: rgba(120, 53, 15, 0.28) !important;
+  border-color: rgba(217, 119, 6, 0.4) !important;
+}
+
+html.dark .bg-rose-50\/60,
+html.dark .bg-rose-50 {
+  background-color: rgba(136, 19, 55, 0.28) !important;
+  border-color: rgba(225, 29, 72, 0.4) !important;
+}
+
+html.dark .bg-sky-50 {
+  background-color: rgba(12, 74, 110, 0.35) !important;
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(120, 53, 15, 0.35) !important;
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(30, 58, 138, 0.38) !important;
+}
+
+html.dark .text-emerald-700 {
+  color: #60a5fa !important;
+}
+
+.text-emerald-700 {
+  color: #2563eb;
+}
+
+html.dark .text-rose-700 {
+  color: #fb7185 !important;
+}
+
+html.dark .text-sky-700 {
+  color: #38bdf8 !important;
+}
+
+html.dark .text-amber-700 {
+  color: #fbbf24 !important;
+}

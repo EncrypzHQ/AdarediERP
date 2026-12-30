@@ -1,0 +1,146 @@
+export type BedsheetType = "FLAT" | "FITTED";
+
+export type BedSize = "SINGLE" | "DOUBLE" | "QUEEN" | "KING" | "SUPER_KING";
+
+export type CurfoxSyncStatus = "NOT_SYNCED" | "SYNCED" | "FAILED";
+
+export interface OrderItem {
+  id: number;
+  orderId: number;
+  bedsheetType: BedsheetType;
+  bedSize: BedSize;
+  beddingDesign: string;
+  quantity: number;
+  pillowcaseQuantity: number;
+  unitSellingPrice: number;
+  unitProfit: number;
+  lineSellingPrice: number;
+  lineProfit: number;
+}
+
+export interface CustomerOrder {
+  id: number;
+  createdAt: string; // ISO string
+  waybillNo: string;
+  customerName: string;
+  primaryPhone: string;
+  secondaryPhone?: string | null;
+  address: string;
+  nearestCity: string;
+  district: string;
+  weight?: number | null;
+  deliveryCharge: number;
+  codValue: number;
+  discount: number;
+  totalSellingPrice: number;
+  grossProfit: number;
+  netProfit: number;
+  curfoxSyncStatus: CurfoxSyncStatus;
+  curfoxSyncMessage?: string | null;
+  curfoxSyncedAt?: string | null;
+  curfoxLastStatus?: string | null;
+  items: OrderItem[];
+}
+
+export interface PricingRule {
+  id: number;
+  itemKey: string; // FLAT_SINGLE ... FITTED_SUPER_KING, PILLOWCASE
+  bedsheetType?: BedsheetType | null;
+  bedSize?: BedSize | null;
+  itemLabel: string;
+  sellingPrice: number;
+  unitProfit: number;
+  updatedAt?: string | null;
+}
+
+export interface CurfoxCity {
+  id: string;
+  name: string;
+  stateName: string;
+}
+
+export interface CurfoxTrackingEvent {
+  statusName: string;
+  dateTime?: string | null;
+  dateTimeAgo: string;
+  userName: string;
+}
+
+export interface DailyMetric {
+  date: string; // YYYY-MM-DD
+  orders: number;
+  revenue: number;
+  netProfit: number;
+  items: number;
+}
+
+export interface LabelMetric {
+  label: string;
+  orders: number;
+  revenue: number;
+  netProfit: number;
+}
+
+export interface ProductTypeMetric {
+  type: string;
+  quantity: number;
+  revenue: number;
+}
+
+export interface DesignMetric {
+  design: string;
+  quantity: number;
+  revenue: number;
+  profit: number;
+}
+
+export interface RecentOrderRow {
+  id: number;
+  waybillNo: string;
+  customerName: string;
+  district: string;
+  createdAt: string;
+  totalSellingPrice: number;
+  netProfit: number;
+  itemCount: number;
+}
+
+export interface DashboardView {
+  periodDays: number;
+  totalOrders: number;
+  totalItems: number;
+  totalRevenue: number;
+  grossProfit: number;
+  netProfit: number;
+  totalDiscount: number;
+  totalDeliveryCharge: number;
+  totalCod: number;
+  avgOrderValue: number;
+  avgNetProfit: number;
+  dailyTrend: DailyMetric[];
+  currentMonthOrders: number;
+  currentMonthItems: number;
+  currentMonthRevenue: number;
+  currentMonthGrossProfit: number;
+  currentMonthNetProfit: number;
+  currentMonthCodTotal: number;
+  currentMonthAvgOrderValue: number;
+  currentMonthAvgProfitPerOrder: number;
+  currentMonthTopDistrict: string;
+  currentMonthTopCity: string;
+  currentMonthBestProductType: string;
+  currentMonthTopBedSize: string;
+  byDistrict: LabelMetric[];
+  byCity: LabelMetric[];
+  byBedsheetType: ProductTypeMetric[];
+  byBedSize: LabelMetric[];
+  byBeddingDesign: DesignMetric[];
+  recentOrders: RecentOrderRow[];
+}
+
+export interface AdarediStoreData {
+  nextOrderId: number;
+  nextItemId: number;
+  orders: CustomerOrder[];
+  pricingRules: PricingRule[];
+}

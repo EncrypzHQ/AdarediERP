@@ -1,0 +1,617 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Plus, Trash2, ArrowLeft, Truck, Calculator } from "lucide-react";
+import { formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/format";
+import type {
+  BedSize,
+  BedsheetType,
+  CurfoxCity,
+  CustomerOrder,
+} from "@/server/types";
+
+interface PricingPayload {
+  sellingPrices: Record<BedsheetType, Record<BedSize, number>>;
+  unitProfits: Record<BedsheetType, Record<BedSize, number>>;
+  pillowcaseSellingPrice: number;
+  pillowcaseUnitProfit: number;
+}
+
+interface FormLineItem {
+  bedsheetType: BedsheetType;
+  bedSize: BedSize;
+  beddingDesign: string;
+  quantity: number;
+  pillowcaseQuantity: number;
+}
+
+const DELIVERY_FREE_LIMIT = 400;
+
+export function OrderFormClient({
+  existingOrder,
+}: {
+  existingOrder?: CustomerOrder;
+}) {
+  const router = useRouter();
+  const isEdit = Boolean(existingOrder);
+
+  const [pricing, setPricing] = useState<PricingPayload | null>(null);
+  const [waybillNo, setWaybillNo] = useState(existingOrder?.waybillNo ?? "");
+  const [customerName, setCustomerName] = useState(
+    existingOrder?.customerName ?? ""
+  );
+  const [primaryPhone, setPrimaryPhone] = useState(
+    existingOrder?.primaryPhone ?? ""
+  );
+  const [secondaryPhone, setSecondaryPhone] = useState(
+    existingOrder?.secondaryPhone ?? ""
+  );
+  const [address, setAddress] = useState(existingOrder?.address ?? "");
+  const [nearestCity, setNearestCity] = useState(
+    existingOrder?.nearestCity ?? ""
+  );
+  const [district, setDistrict] = useState(existingOrder?.district ?? "Colombo");
+  const [weight, setWeight] = useState(
+    existingOrder?.weight ? String(existingOrder.weight) : "1.5"
+  );
+  const [deliveryCharge, setDeliveryCharge] = useState(
+    existingOrder ? String(existingOrder.deliveryCharge) : "400"
+  );
+  const [discount, setDiscount] = useState(
+    existingOrder ? String(existingOrder.discount) : "0"
+  );
+  const [codValue, setCodValue] = useState(
+    existingOrder ? String(existingOrder.codValue) : ""
+  );
+  const [pushToCurfox, setPushToCurfox] = useState(false);
+
+  const [items, setItems] = useState<FormLineItem[]>(
+    existingOrder?.items?.length
+      ? existingOrder.items.map((it) => ({
+          bedsheetType: it.bedsheetType,
+          bedSize: it.bedSize,
+          beddingDesign: it.beddingDesign,
+          quantity: it.quantity,
+          pillowcaseQuantity: it.pillowcaseQuantity,
+        }))
+      : [
+          {
+            bedsheetType: "FITTED",
+            bedSize: "QUEEN",
+            beddingDesign: "",
+            quantity: 1,
+            pillowcaseQuantity: 0,
+          },
+        ]
+  );
+
+  const [citySuggestions, setCitySuggestions] = useState<CurfoxCity[]>([]);
+  const [showSuggest, setShowSuggest] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/orders/pricing")
+      .then((r) => r.json())
+      .then((data) => setPricing(data))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (nearestCity.trim().length < 2) {
+      setCitySuggestions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      fetch(`/api/curfox/cities?q=${encodeURIComponent(nearestCity.trim())}`)
+        .then((r) => r.json())
+        .then((list) => setCitySuggestions(Array.isArray(list) ? list : []))
+        .catch(() => {});
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [nearestCity]);
+
+  const computed = useMemo(() => {
+    const pcSell = pricing?.pillowcaseSellingPrice ?? 220;
+    const pcProf = pricing?.pillowcaseUnitProfit ?? 125;
+
+    let totalSelling = 0;
+    let grossProfit = 0;
+
+    const lineDetails = items.map((it) => {
+      const unitSell =
+        pricing?.sellingPrices?.[it.bedsheetType]?.[it.bedSize] ?? 0;
+      const unitProf =
+        pricing?.unitProfits?.[it.bedsheetType]?.[it.bedSize] ?? 0;
+      const qty = Math.max(1, Number(it.quantity) || 1);
+      const pcQty = Math.max(0, Number(it.pillowcaseQuantity) || 0);
+      const lineSelling = unitSell * qty + pcSell * pcQty;
+      const lineProfit = unitProf * qty + pcProf * pcQty;
+      totalSelling += lineSelling;
+      grossProfit += lineProfit;
+      return { unitSell, unitProf, lineSelling, lineProfit };
+    });
+
+    const disc = Math.max(0, Number(discount) || 0);
+    const deliv = Math.max(0, Number(deliveryCharge) || 0);
+    const delivDeduction = Math.max(0, deliv - DELIVERY_FREE_LIMIT);
+    const netProfit = Math.max(0, grossProfit - disc - delivDeduction);
+    const suggestedCod = Math.max(0, totalSelling - disc + deliv);
+
+    return {
+      lineDetails,
+      totalSelling,
+      grossProfit,
+      delivDeduction,
+      netProfit,
+      suggestedCod,
+    };
+  }, [items, pricing, discount, deliveryCharge]);
+
+  const updateItem = (idx: number, patch: Partial<FormLineItem>) => {
+    setItems((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, ...patch } : row))
+    );
+  };
+
+  const addItem = () => {
+    setItems((prev) => [
+      ...prev,
+      {
+        bedsheetType: "FLAT",
+        bedSize: "QUEEN",
+        beddingDesign: "",
+        quantity: 1,
+        pillowcaseQuantity: 0,
+      },
+    ]);
+  };
+
+  const removeItem = (idx: number) => {
+    if (items.length <= 1) return;
+    setItems((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      const payload = {
+        waybillNo: waybillNo.trim(),
+        customerName: customerName.trim(),
+        primaryPhone: primaryPhone.trim(),
+        secondaryPhone: secondaryPhone.trim() || null,
+        address: address.trim(),
+        nearestCity: nearestCity.trim(),
+        district: district.trim(),
+        weight: weight ? Number(weight) : null,
+        deliveryCharge: Number(deliveryCharge) || 0,
+        discount: Number(discount) || 0,
+        codValue: codValue !== "" ? Number(codValue) : computed.suggestedCod,
+        pushToCurfox: !isEdit && pushToCurfox,
+        items: items.map((it) => ({
+          bedsheetType: it.bedsheetType,
+          bedSize: it.bedSize,
+          beddingDesign: it.beddingDesign.trim(),
+          quantity: Math.max(1, Number(it.quantity) || 1),
+          pillowcaseQuantity: Math.max(0, Number(it.pillowcaseQuantity) || 0),
+        })),
+      };
+
+      const url = isEdit
+        ? `/api/orders/${existingOrder!.id}`
+        : "/api/orders";
+      const method = isEdit ? "PUT" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to save order");
+        return;
+      }
+      router.push(`/orders/${data.id}`);
+    } catch {
+      setError("Network error while saving order");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <Link
+            href="/orders"
+            className="text-xs font-semibold text-muted hover:text-ink inline-flex items-center gap-1 mb-1"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to All Orders
+          </Link>
+          <h1 className="text-2xl font-bold text-ink">
+            {isEdit ? `Edit Order ${existingOrder?.waybillNo}` : "Create New Order"}
+          </h1>
+        </div>
+        <button type="submit" disabled={saving} className="erp-btn-primary text-xs">
+          {saving ? "Saving Order..." : isEdit ? "Update Order" : "Save Order"}
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-3.5 rounded-xl bg-terracotta-light border border-rose-500/30 text-terracotta text-xs font-medium">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Customer & Shipping + Line Items */}
+        <div className="lg:col-span-8 space-y-6">
+          <div className="erp-card p-6 space-y-4">
+            <h2 className="text-base font-bold text-ink">
+              Customer &amp; Courier Details
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="font-semibold block mb-1">Waybill Number *</label>
+                <input
+                  required
+                  placeholder="WB89216"
+                  value={waybillNo}
+                  onChange={(e) => setWaybillNo(e.target.value)}
+                  className="erp-input font-mono"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Customer Name *</label>
+                <input
+                  required
+                  placeholder="Full Name"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Primary Phone *</label>
+                <input
+                  required
+                  placeholder="0771234567"
+                  value={primaryPhone}
+                  onChange={(e) => setPrimaryPhone(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Secondary Phone</label>
+                <input
+                  placeholder="Optional"
+                  value={secondaryPhone}
+                  onChange={(e) => setSecondaryPhone(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold block mb-1">Delivery Address *</label>
+                <input
+                  required
+                  placeholder="Street address"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div className="relative">
+                <label className="font-semibold block mb-1">
+                  Nearest City * (Curfox Auto-Suggest)
+                </label>
+                <input
+                  required
+                  placeholder="Start typing city (e.g. Kadawatha)"
+                  value={nearestCity}
+                  onFocus={() => setShowSuggest(true)}
+                  onBlur={() => setTimeout(() => setShowSuggest(false), 180)}
+                  onChange={(e) => {
+                    setNearestCity(e.target.value);
+                    setShowSuggest(true);
+                  }}
+                  className="erp-input"
+                />
+                {showSuggest && citySuggestions.length > 0 && (
+                  <div className="absolute z-20 left-0 right-0 mt-1 bg-cream border border-sand rounded-xl shadow-soft max-h-48 overflow-y-auto">
+                    {citySuggestions.map((c) => (
+                      <button
+                        type="button"
+                        key={`${c.id}-${c.name}`}
+                        onMouseDown={() => {
+                          setNearestCity(c.name);
+                          if (c.stateName) setDistrict(c.stateName);
+                          setShowSuggest(false);
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs hover:bg-oat flex justify-between"
+                      >
+                        <span className="font-semibold text-ink">{c.name}</span>
+                        <span className="text-muted">{c.stateName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">District *</label>
+                <select
+                  value={district}
+                  onChange={(e) => setDistrict(e.target.value)}
+                  className="erp-input"
+                >
+                  {SRI_LANKA_DISTRICTS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Weight (kg)</label>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">
+                  Delivery Charge (LKR)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={deliveryCharge}
+                  onChange={(e) => setDeliveryCharge(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">Discount (LKR)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={discount}
+                  onChange={(e) => setDiscount(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">COD Value (LKR)</label>
+                  <button
+                    type="button"
+                    onClick={() => setCodValue(String(computed.suggestedCod))}
+                    className="text-[11px] font-semibold text-sage hover:underline"
+                  >
+                    Auto: {formatLKR(computed.suggestedCod)}
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder={String(computed.suggestedCod)}
+                  value={codValue}
+                  onChange={(e) => setCodValue(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+            </div>
+
+            {!isEdit && (
+              <label className="flex items-center gap-2.5 pt-2 text-xs font-medium text-ink cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={pushToCurfox}
+                  onChange={(e) => setPushToCurfox(e.target.checked)}
+                  className="rounded border-sand text-sage focus:ring-sage"
+                />
+                <Truck className="w-4 h-4 text-sage" />
+                <span>
+                  Push order to Royal Express (Curfox) immediately after saving
+                </span>
+              </label>
+            )}
+          </div>
+
+          {/* Line Items */}
+          <div className="erp-card p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-ink">
+                  Bedsheet Line Items ({items.length})
+                </h2>
+                <p className="text-xs text-muted">
+                  Selling price &amp; unit profit auto-calculated from Profit Settings
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={addItem}
+                className="erp-btn-secondary text-xs px-3 py-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Product
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {items.map((item, idx) => {
+                const calc = computed.lineDetails[idx];
+                return (
+                  <div
+                    key={idx}
+                    className="p-4 rounded-xl bg-oat border border-sand space-y-3 text-xs"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                      <div className="sm:col-span-3">
+                        <label className="font-semibold block mb-1">Type</label>
+                        <select
+                          value={item.bedsheetType}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              bedsheetType: e.target.value as BedsheetType,
+                            })
+                          }
+                          className="erp-input"
+                        >
+                          <option value="FLAT">FLAT</option>
+                          <option value="FITTED">FITTED</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="font-semibold block mb-1">Bed Size</label>
+                        <select
+                          value={item.bedSize}
+                          onChange={(e) =>
+                            updateItem(idx, { bedSize: e.target.value as BedSize })
+                          }
+                          className="erp-input"
+                        >
+                          <option value="SINGLE">Single</option>
+                          <option value="DOUBLE">Double</option>
+                          <option value="QUEEN">Queen</option>
+                          <option value="KING">King</option>
+                          <option value="SUPER_KING">Super King</option>
+                        </select>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <label className="font-semibold block mb-1">
+                          Bedding Design *
+                        </label>
+                        <input
+                          required
+                          placeholder="e.g. Royal Mandala"
+                          value={item.beddingDesign}
+                          onChange={(e) =>
+                            updateItem(idx, { beddingDesign: e.target.value })
+                          }
+                          className="erp-input"
+                        />
+                      </div>
+                      <div className="sm:col-span-1">
+                        <label className="font-semibold block mb-1">Qty</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              quantity: Math.max(1, Number(e.target.value) || 1),
+                            })
+                          }
+                          className="erp-input"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="font-semibold block mb-1">
+                          Extra Pillows
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={item.pillowcaseQuantity}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              pillowcaseQuantity: Math.max(
+                                0,
+                                Number(e.target.value) || 0
+                              ),
+                            })
+                          }
+                          className="erp-input"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-sand/70">
+                      <div className="text-muted">
+                        Unit: {formatLKR(calc.unitSell)} (Profit{" "}
+                        {formatLKR(calc.unitProf)}) • Line Selling:{" "}
+                        <span className="font-bold text-ink">
+                          {formatLKR(calc.lineSelling)}
+                        </span>{" "}
+                        • Line Profit:{" "}
+                        <span className="font-bold text-emerald-700">
+                          {formatLKR(calc.lineProfit)}
+                        </span>
+                      </div>
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeItem(idx)}
+                          className="text-terracotta hover:underline inline-flex items-center gap-1 font-medium"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Live Profit Summary */}
+        <div className="lg:col-span-4">
+          <div className="erp-card p-6 sticky top-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <Calculator className="w-4 h-4 text-sage" />
+              <h2 className="text-base font-bold text-ink">Live Profit Summary</h2>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted">Total Selling Price</span>
+                <span className="font-mono font-bold text-ink">
+                  {formatLKR(computed.totalSelling)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Gross Profit</span>
+                <span className="font-mono font-bold text-ink">
+                  {formatLKR(computed.grossProfit)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Discount</span>
+                <span className="font-mono text-terracotta">
+                  -{formatLKR(Number(discount) || 0)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">
+                  Delivery Excess (&gt; LKR {DELIVERY_FREE_LIMIT})
+                </span>
+                <span className="font-mono text-terracotta">
+                  -{formatLKR(computed.delivDeduction)}
+                </span>
+              </div>
+              <div className="pt-3 border-t border-sand flex justify-between items-center">
+                <span className="text-sm font-bold text-ink">Net Profit</span>
+                <span className="text-xl font-mono font-bold text-emerald-700">
+                  {formatLKR(computed.netProfit)}
+                </span>
+              </div>
+            </div>
+            <p className="text-[11px] text-muted pt-2 border-t border-sand/60">
+              Formula: Net Profit = Gross Profit − Discount − max(0, Delivery Charge − 400)
+            </p>
+          </div>
+        </div>
+      </div>
+    </form>
+  );
+}
