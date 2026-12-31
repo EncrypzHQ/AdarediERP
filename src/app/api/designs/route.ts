@@ -50,6 +50,12 @@ export async function POST(req: NextRequest) {
     const created = await createDesign(parsed.data);
     return NextResponse.json(created, { status: 201 });
   } catch (err) {
+    if (err instanceof Error && err.message.startsWith("INVALID:")) {
+      return NextResponse.json(
+        { error: err.message.replace("INVALID:", "") },
+        { status: 400 }
+      );
+    }
     if (err instanceof Error && err.message.startsWith("DUPLICATE:")) {
       return NextResponse.json(
         { error: err.message.replace("DUPLICATE:", "") },

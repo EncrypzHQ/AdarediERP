@@ -1,12 +1,21 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import {
+  formatDesignLabel,
+  getCollectionCodePrefix,
+  normalizeDesignCode,
+} from "@/lib/design-code";
 import { getDatabaseMode, getMysqlPool } from "@/server/db";
 import type { CatalogDesign, DesignCollection } from "@/server/types";
+
+export { formatDesignLabel };
 
 declare global {
   // eslint-disable-next-line no-var
   var __adarediDesignsInitPromise: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var __adarediDesignsPrefixMigrated: boolean | undefined;
 }
 
 interface LocalDesignsStore {
@@ -62,16 +71,6 @@ export function slugifyCollection(input: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   return (base || `collection-${Date.now()}`).slice(0, 120);
-}
-
-export function formatDesignLabel(design: {
-  designCode: string;
-  name?: string | null;
-}): string {
-  const code = design.designCode.trim();
-  const displayCode = code.startsWith("#") ? code : `#${code}`;
-  const cleanName = design.name?.trim();
-  return cleanName ? `${cleanName} (${displayCode})` : displayCode;
 }
 
 function toIso(val: unknown): string {
@@ -206,6 +205,37 @@ async function ensureDesignsTables(): Promise<Pool> {
     globalThis.__adarediDesignsInitPromise = undefined;
     throw err;
   }
+
+  if (!globalThis.__adarediDesignsPrefixMigrated) {
+    const [existingRows] = await pool.query<RowDataPacket[]>(`
+      SELECT d.id, d.design_code, c.slug, c.name AS collection_name
+      FROM erp_designs d
+      INNER JOIN erp_collections c ON c.id = d.collection_id
+    `);
+    for (const r of existingRows) {
+      const col = {
+        slug: String(r.slug),
+        name: String(r.collection_name),
+      };
+      if (!getCollectionCodePrefix(col)) continue;
+      const currentCode = String(r.design_code);
+      const normalized = normalizeDesignCode(currentCode, col);
+      if (normalized && normalized !== currentCode) {
+        const [conflict] = await pool.query<RowDataPacket[]>(
+          "SELECT id FROM erp_designs WHERE LOWER(design_code) = LOWER(?) AND id <> ? LIMIT 1",
+          [normalized, Number(r.id)]
+        );
+        if (conflict.length === 0) {
+          await pool.query(
+            "UPDATE erp_designs SET design_code = ? WHERE id = ?",
+            [normalized, Number(r.id)]
+          );
+        }
+      }
+    }
+    globalThis.__adarediDesignsPrefixMigrated = true;
+  }
+
   return pool;
 }
 
@@ -404,7 +434,7 @@ export async function createDesign(input: {
   collectionId: number;
   imageUrl: string;
 }): Promise<CatalogDesign> {
-  const designCode = input.designCode.trim();
+  const rawCode = input.designCode.trim();
   const name = input.name?.trim() || null;
   const imageUrl = input.imageUrl.trim();
   const collectionId = Number(input.collectionId);
@@ -417,6 +447,15 @@ export async function createDesign(input: {
     );
     if (cols.length === 0) {
       throw new Error("NOT_FOUND:Selected collection does not exist");
+    }
+
+    const colMeta = {
+      slug: String(cols[0].slug),
+      name: String(cols[0].name),
+    };
+    const designCode = normalizeDesignCode(rawCode, colMeta);
+    if (!designCode) {
+      throw new Error("INVALID:Design code is required");
     }
 
     const [dup] = await pool.query<RowDataPacket[]>(
@@ -440,8 +479,8 @@ export async function createDesign(input: {
       designCode,
       name,
       collectionId,
-      collectionName: String(cols[0].name),
-      collectionSlug: String(cols[0].slug),
+      collectionName: colMeta.name,
+      collectionSlug: colMeta.slug,
       imageUrl,
       createdAt: new Date().toISOString(),
     };
@@ -450,6 +489,11 @@ export async function createDesign(input: {
   const store = await readLocalDesignsStore();
   const col = store.collections.find((c) => c.id === collectionId);
   if (!col) throw new Error("NOT_FOUND:Selected collection does not exist");
+
+  const designCode = normalizeDesignCode(rawCode, col);
+  if (!designCode) {
+    throw new Error("INVALID:Design code is required");
+  }
 
   if (
     store.designs.some(
@@ -486,7 +530,7 @@ export async function updateDesign(
     imageUrl: string;
   }
 ): Promise<CatalogDesign> {
-  const designCode = input.designCode.trim();
+  const rawCode = input.designCode.trim();
   const name = input.name?.trim() || null;
   const imageUrl = input.imageUrl.trim();
   const collectionId = Number(input.collectionId);
@@ -507,6 +551,15 @@ export async function updateDesign(
     );
     if (cols.length === 0) {
       throw new Error("NOT_FOUND:Selected collection does not exist");
+    }
+
+    const colMeta = {
+      slug: String(cols[0].slug),
+      name: String(cols[0].name),
+    };
+    const designCode = normalizeDesignCode(rawCode, colMeta);
+    if (!designCode) {
+      throw new Error("INVALID:Design code is required");
     }
 
     const [dup] = await pool.query<RowDataPacket[]>(
@@ -531,8 +584,8 @@ export async function updateDesign(
       designCode,
       name,
       collectionId,
-      collectionName: String(cols[0].name),
-      collectionSlug: String(cols[0].slug),
+      collectionName: colMeta.name,
+      collectionSlug: colMeta.slug,
       imageUrl,
       createdAt: toIso(existing[0].created_at),
     };
@@ -543,6 +596,11 @@ export async function updateDesign(
   if (!target) throw new Error(`NOT_FOUND:Design not found: ${id}`);
   const col = store.collections.find((c) => c.id === collectionId);
   if (!col) throw new Error("NOT_FOUND:Selected collection does not exist");
+
+  const designCode = normalizeDesignCode(rawCode, col);
+  if (!designCode) {
+    throw new Error("INVALID:Design code is required");
+  }
 
   if (
     store.designs.some(

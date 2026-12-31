@@ -38,6 +38,12 @@ export async function PUT(
     const updated = await updateDesign(Number(id), parsed.data);
     return NextResponse.json(updated);
   } catch (err) {
+    if (err instanceof Error && err.message.startsWith("INVALID:")) {
+      return NextResponse.json(
+        { error: err.message.replace("INVALID:", "") },
+        { status: 400 }
+      );
+    }
     if (err instanceof Error && err.message.startsWith("DUPLICATE:")) {
       return NextResponse.json(
         { error: err.message.replace("DUPLICATE:", "") },

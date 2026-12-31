@@ -15,11 +15,16 @@ import {
   Link2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import {
+  formatDesignCodeBadge,
+  getCollectionCodePrefix,
+  normalizeDesignCode,
+  stripKnownCollectionPrefix,
+} from "@/lib/design-code";
 import type { CatalogDesign, DesignCollection } from "@/server/types";
 
 function formatCodeBadge(code: string): string {
-  const c = code.trim();
-  return c.startsWith("#") ? c : `#${c}`;
+  return formatDesignCodeBadge(code);
 }
 
 async function compressImageFile(
@@ -198,9 +203,16 @@ export default function DesignCollectionsAdminPage() {
   };
 
   const startEdit = (d: CatalogDesign) => {
+    const col = collections.find((c) => c.id === d.collectionId) ?? {
+      slug: d.collectionSlug,
+      name: d.collectionName,
+    };
+    const prefix = getCollectionCodePrefix(col);
     setEditingId(d.id);
     setCollectionId(String(d.collectionId));
-    setDesignCode(d.designCode);
+    setDesignCode(
+      prefix ? stripKnownCollectionPrefix(d.designCode, prefix) : d.designCode
+    );
     setDesignName(d.name ?? "");
     setImageUrl(d.imageUrl);
     setImageMode(d.imageUrl.startsWith("data:") ? "upload" : "url");
@@ -282,6 +294,15 @@ export default function DesignCollectionsAdminPage() {
       return;
     }
 
+    const selectedCol = collections.find(
+      (c) => String(c.id) === String(collectionId)
+    );
+    const finalDesignCode = normalizeDesignCode(designCode, selectedCol);
+    if (!finalDesignCode) {
+      setError("Design code is required.");
+      return;
+    }
+
     setSavingDesign(true);
     setError(null);
     setNotice(null);
@@ -289,7 +310,7 @@ export default function DesignCollectionsAdminPage() {
     try {
       const payload = {
         collectionId: Number(collectionId),
-        designCode: designCode.trim(),
+        designCode: finalDesignCode,
         name: designName.trim() || null,
         imageUrl: imageUrl.trim(),
       };
@@ -343,6 +364,14 @@ export default function DesignCollectionsAdminPage() {
     await loadAll();
     setNotice(`Deleted design ${label}.`);
   };
+
+  const selectedCollection = collections.find(
+    (c) => String(c.id) === String(collectionId)
+  );
+  const activePrefix = getCollectionCodePrefix(selectedCollection);
+  const previewFullCode = designCode.trim()
+    ? normalizeDesignCode(designCode, selectedCollection)
+    : "";
 
   const q = search.trim().toLowerCase();
   const filteredDesigns = designs.filter((d) => {
@@ -514,7 +543,19 @@ export default function DesignCollectionsAdminPage() {
                 <select
                   required
                   value={collectionId}
-                  onChange={(e) => setCollectionId(e.target.value)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const nextCol = collections.find(
+                      (c) => String(c.id) === nextId
+                    );
+                    const nextPrefix = getCollectionCodePrefix(nextCol);
+                    setCollectionId(nextId);
+                    if (nextPrefix && designCode.trim()) {
+                      setDesignCode(
+                        stripKnownCollectionPrefix(designCode, nextPrefix)
+                      );
+                    }
+                  }}
                   className="erp-input"
                 >
                   {collections.map((c) => (
@@ -526,16 +567,45 @@ export default function DesignCollectionsAdminPage() {
               </div>
 
               <div>
-                <label className="font-semibold block mb-1">
-                  Design Code *
-                </label>
-                <input
-                  required
-                  value={designCode}
-                  onChange={(e) => setDesignCode(e.target.value)}
-                  placeholder="e.g. 1070 or TC-1070"
-                  className="erp-input font-mono"
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">Design Code *</label>
+                  {previewFullCode && (
+                    <span className="font-mono text-[11px] font-bold text-sage">
+                      Saves as: {previewFullCode}
+                    </span>
+                  )}
+                </div>
+                {activePrefix ? (
+                  <div className="flex items-stretch rounded-xl border border-sand bg-cream overflow-hidden focus-within:ring-2 focus-within:ring-sage/30 focus-within:border-sage">
+                    <span className="px-3 flex items-center bg-oat border-r border-sand font-mono font-bold text-xs text-sage select-none">
+                      {activePrefix}
+                    </span>
+                    <input
+                      required
+                      value={designCode}
+                      onChange={(e) =>
+                        setDesignCode(
+                          stripKnownCollectionPrefix(
+                            e.target.value,
+                            activePrefix
+                          )
+                        )
+                      }
+                      placeholder={
+                        activePrefix === "TC-" ? "e.g. 1070" : "e.g. 05 or 101"
+                      }
+                      className="w-full bg-transparent px-3 py-2 font-mono text-xs text-ink focus:outline-none"
+                    />
+                  </div>
+                ) : (
+                  <input
+                    required
+                    value={designCode}
+                    onChange={(e) => setDesignCode(e.target.value)}
+                    placeholder="e.g. 1070 or BN-01"
+                    className="erp-input font-mono"
+                  />
+                )}
               </div>
             </div>
 
@@ -632,8 +702,8 @@ export default function DesignCollectionsAdminPage() {
                 </div>
                 <div className="p-2.5 bg-cream/95 border-t border-sand flex items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-ink truncate">
-                    {designCode
-                      ? `${formatCodeBadge(designCode)}${designName.trim() ? ` • ${designName.trim()}` : ""}`
+                    {previewFullCode
+                      ? `${formatCodeBadge(previewFullCode)}${designName.trim() ? ` • ${designName.trim()}` : ""}`
                       : "Picture ready"}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">

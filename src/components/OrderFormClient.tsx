@@ -4,6 +4,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus, Trash2, ArrowLeft, Truck, Calculator } from "lucide-react";
+import {
+  formatDesignCodeBadge,
+  formatDesignLabel,
+} from "@/lib/design-code";
 import { formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/format";
 import {
   calculatePaymentGatewayFee,
@@ -574,14 +578,8 @@ export function OrderFormClient({
                           </Link>
                         </div>
                         {(() => {
-                          const formatDesignValue = (d: CatalogDesign) => {
-                            const code = d.designCode.trim().startsWith("#")
-                              ? d.designCode.trim()
-                              : `#${d.designCode.trim()}`;
-                            return d.name?.trim()
-                              ? `${d.name.trim()} (${code})`
-                              : code;
-                          };
+                          const formatDesignValue = (d: CatalogDesign) =>
+                            formatDesignLabel(d);
                           const currentVal = item.beddingDesign
                             .trim()
                             .toLowerCase();
@@ -590,14 +588,14 @@ export function OrderFormClient({
                                 const codeRaw = d.designCode
                                   .trim()
                                   .toLowerCase();
-                                const codeHash = codeRaw.startsWith("#")
-                                  ? codeRaw
-                                  : `#${codeRaw}`;
+                                const codeBadge = formatDesignCodeBadge(
+                                  d.designCode
+                                ).toLowerCase();
                                 return (
                                   formatDesignValue(d).toLowerCase() ===
                                     currentVal ||
                                   codeRaw === currentVal ||
-                                  codeHash === currentVal
+                                  codeBadge === currentVal
                                 );
                               })
                             : undefined;
@@ -659,11 +657,9 @@ export function OrderFormClient({
                                 suggestions.length > 0 && (
                                   <div className="absolute z-20 left-0 right-0 mt-1 bg-cream border border-sand rounded-xl shadow-soft max-h-56 overflow-y-auto divide-y divide-sand/50">
                                     {suggestions.map((d) => {
-                                      const codeBadge = d.designCode
-                                        .trim()
-                                        .startsWith("#")
-                                        ? d.designCode.trim()
-                                        : `#${d.designCode.trim()}`;
+                                      const codeBadge = formatDesignCodeBadge(
+                                        d.designCode
+                                      );
                                       return (
                                         <button
                                           type="button"

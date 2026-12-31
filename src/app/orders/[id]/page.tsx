@@ -12,6 +12,10 @@ import {
   MapPin,
   Phone,
 } from "lucide-react";
+import {
+  formatDesignCodeBadge,
+  formatDesignLabel,
+} from "@/lib/design-code";
 import { formatDateTime, formatLKR } from "@/lib/format";
 import { getPaymentMethodConfig } from "@/lib/payment";
 import { Badge } from "@/components/ui/Badge";
@@ -259,17 +263,15 @@ export default function OrderDetailPage() {
                     const lowerText = it.beddingDesign.trim().toLowerCase();
                     const matchedDesign = catalogDesigns.find((d) => {
                       const rawCode = d.designCode.trim().toLowerCase();
-                      const hashCode = rawCode.startsWith("#")
-                        ? rawCode
-                        : `#${rawCode}`;
-                      const fullLabel = d.name?.trim()
-                        ? `${d.name.trim().toLowerCase()} (${hashCode})`
-                        : hashCode;
+                      const badgeCode = formatDesignCodeBadge(
+                        d.designCode
+                      ).toLowerCase();
+                      const fullLabel = formatDesignLabel(d).toLowerCase();
                       return (
                         lowerText === fullLabel ||
                         lowerText === rawCode ||
-                        lowerText === hashCode ||
-                        lowerText.includes(`(${hashCode})`)
+                        lowerText === badgeCode ||
+                        lowerText.includes(`(${badgeCode})`)
                       );
                     });
                     return (
