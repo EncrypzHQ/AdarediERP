@@ -20,8 +20,9 @@ export interface OrderItem {
 
 export interface CustomerOrder {
   id: number;
+  orderNo?: string | null;
   createdAt: string; // ISO string
-  waybillNo: string;
+  waybillNo: string; // Empty string "" when courier waybill is not assigned yet
   customerName: string;
   primaryPhone: string;
   secondaryPhone?: string | null;
@@ -96,6 +97,7 @@ export interface DesignMetric {
 
 export interface RecentOrderRow {
   id: number;
+  orderNo?: string | null;
   waybillNo: string;
   customerName: string;
   district: string;

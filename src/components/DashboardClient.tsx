@@ -41,6 +41,11 @@ export function DashboardClient() {
 
   useEffect(() => {
     load(days);
+    const onSynced = () => {
+      load(days);
+    };
+    window.addEventListener("adaredi:orders-synced", onSynced);
+    return () => window.removeEventListener("adaredi:orders-synced", onSynced);
   }, [days, load]);
 
   if (loading && !data) {
@@ -372,7 +377,22 @@ export function DashboardClient() {
                 className="flex items-center justify-between p-2.5 rounded-xl bg-oat/70 hover:bg-oat border border-sand/60 transition"
               >
                 <div className="min-w-0 pr-2">
-                  <div className="font-mono font-bold text-sage">{o.waybillNo}</div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono font-bold text-sage">
+                      {o.orderNo || o.waybillNo || `#${o.id}`}
+                    </span>
+                    {o.waybillNo ? (
+                      o.orderNo ? (
+                        <span className="font-mono text-[10px] text-muted">
+                          WB: {o.waybillNo}
+                        </span>
+                      ) : null
+                    ) : (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold text-[10px]">
+                        No Waybill
+                      </span>
+                    )}
+                  </div>
                   <div className="font-semibold text-ink truncate">
                     {o.customerName}
                   </div>

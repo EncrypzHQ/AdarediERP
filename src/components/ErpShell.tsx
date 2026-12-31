@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -12,6 +12,8 @@ import {
   X,
   Moon,
   Sun,
+  Database,
+  RefreshCw,
 } from "lucide-react";
 
 const OPERATIONS_NAV = [
@@ -24,10 +26,27 @@ const SETTINGS_NAV = [
   { href: "/pricing", label: "Profit Settings", icon: DollarSign },
 ];
 
+interface HealthStatus {
+  ok: boolean;
+  dbMode?: "mysql" | "local-json";
+  dbProvider?: string;
+  dbName?: string;
+  storefrontLinked?: boolean;
+  curfoxConfigured?: boolean;
+  counts?: {
+    orders: number;
+    pricingRules: number;
+    storefrontOrders?: number;
+  };
+  error?: string;
+}
+
 export function ErpShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("adaredi_erp_theme");
@@ -35,6 +54,45 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
     setTheme(initial);
     document.documentElement.classList.toggle("dark", initial === "dark");
   }, []);
+
+  const fetchHealth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      const data = (await res.json()) as HealthStatus;
+      setHealth(data);
+    } catch {
+      setHealth({ ok: false, error: "Connection unreachable" });
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchHealth();
+    const timer = window.setInterval(fetchHealth, 30_000);
+    const onSynced = () => {
+      fetchHealth();
+    };
+    window.addEventListener("adaredi:orders-synced", onSynced);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("adaredi:orders-synced", onSynced);
+    };
+  }, [fetchHealth, pathname]);
+
+  const handleSyncStorefront = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/orders/sync-storefront", {
+        method: "POST",
+      });
+      if (res.ok) {
+        await fetchHealth();
+        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const toggleTheme = () => {
     const next: "dark" | "light" = theme === "dark" ? "light" : "dark";
@@ -54,6 +112,66 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
       );
     }
     return pathname === href;
+  };
+
+  const renderDbBadge = () => {
+    const isConnectedMysql = health?.ok && health.dbMode === "mysql";
+    const isLocalJson = health?.ok && health.dbMode === "local-json";
+    const isError = health !== null && !health.ok;
+
+    const dotClass = isError
+      ? "bg-rose-500"
+      : isConnectedMysql
+        ? "bg-emerald-500 animate-pulse"
+        : isLocalJson
+          ? "bg-amber-500"
+          : "bg-blue-500 animate-pulse";
+
+    const title = !health
+      ? "Checking Database..."
+      : isError
+        ? "Database Disconnected"
+        : isConnectedMysql
+          ? `${health.dbProvider || "MySQL"} • ${health.dbName || "Connected"}`
+          : "Local JSON Store";
+
+    const subtitle = !health
+      ? "Connecting..."
+      : isError
+        ? health.error || "Check DATABASE_URL"
+        : isConnectedMysql
+          ? `${health.counts?.orders ?? 0} orders${
+              health.storefrontLinked ? " • Website Auto-Sync" : " • Live DB"
+            }`
+          : `${health.counts?.orders ?? 0} orders • Offline Fallback`;
+
+    return (
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-oat border border-sand/80">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotClass}`} />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-ink truncate flex items-center gap-1.5">
+              <Database className="w-3 h-3 text-sage shrink-0" />
+              <span className="truncate">{title}</span>
+            </div>
+            <div className="text-[11px] text-muted truncate">{subtitle}</div>
+          </div>
+        </div>
+        {isConnectedMysql && health?.storefrontLinked && (
+          <button
+            type="button"
+            onClick={handleSyncStorefront}
+            disabled={syncing}
+            title="Sync website orders from TiDB storefront"
+            className="p-1.5 rounded-lg border border-sand bg-cream hover:bg-oat text-muted hover:text-ink transition shrink-0 disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${syncing ? "animate-spin text-sage" : ""}`}
+            />
+          </button>
+        )}
+      </div>
+    );
   };
 
   const renderNav = (onClick?: () => void) => (
@@ -137,13 +255,7 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
         {renderNav()}
 
         <div className="p-4 border-t border-sand space-y-3">
-          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-oat border border-sand/80">
-            <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0" />
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-ink">System Active</div>
-              <div className="text-[11px] text-muted">Live Profit Tracking</div>
-            </div>
-          </div>
+          {renderDbBadge()}
 
           <button
             type="button"
@@ -211,6 +323,9 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
               ADAREDI • Orders &amp; Profit Hub
             </div>
             {renderNav(() => setMobileOpen(false))}
+            <div className="p-4 border-t border-sand">
+              {renderDbBadge()}
+            </div>
           </div>
         </div>
       )}

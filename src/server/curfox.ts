@@ -178,6 +178,12 @@ export async function syncOrderToCurfox(orderId: number): Promise<CustomerOrder>
   const existing = store.orders.find((o) => o.id === orderId);
   if (!existing) throw new Error(`Order not found: ${orderId}`);
 
+  if (!existing.waybillNo || !existing.waybillNo.trim()) {
+    throw new Error(
+      "Royal Express Waybill ID is not assigned yet. Enter and save a Waybill ID first."
+    );
+  }
+
   if (!cfg.configured) {
     return mutateStore((s) => {
       const ord = s.orders.find((o) => o.id === orderId);
@@ -203,8 +209,8 @@ export async function syncOrderToCurfox(orderId: number): Promise<CustomerOrder>
       .join("; ");
 
     const orderLine: Record<string, unknown> = {
-      waybill_number: existing.waybillNo,
-      order_no: String(existing.id),
+      waybill_number: existing.waybillNo.trim(),
+      order_no: existing.orderNo?.trim() || String(existing.id),
       customer_name: existing.customerName,
       customer_address: existing.address,
       customer_phone: existing.primaryPhone,

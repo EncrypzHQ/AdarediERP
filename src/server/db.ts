@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
+import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
 import { createAdarediSeedData } from "@/server/seed";
 import type {
   AdarediStoreData,
@@ -22,6 +23,26 @@ declare global {
   var __adarediSysMysqlPool: Pool | undefined;
   // eslint-disable-next-line no-var
   var __adarediSysMysqlInitPromise: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var __adarediStorefrontSyncPromise:
+    | Promise<{
+        storefrontLinked: boolean;
+        importedCount: number;
+        totalStorefrontOrders: number;
+      }>
+    | undefined;
+  // eslint-disable-next-line no-var
+  var __adarediLastStorefrontSync:
+    | {
+        at: number;
+        storefrontLinked: boolean;
+        totalStorefrontOrders: number;
+      }
+    | undefined;
+  // eslint-disable-next-line no-var
+  var __adarediStorefrontTableReady: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __adarediOrderNoSchemaReady: boolean | undefined;
 }
 
 function getDatabaseUrl(): string | null {
@@ -32,6 +53,45 @@ function getDatabaseUrl(): string | null {
 
 export function getDatabaseMode(): "mysql" | "local-json" {
   return getDatabaseUrl() ? "mysql" : "local-json";
+}
+
+export function getDatabaseMeta(): {
+  mode: "mysql" | "local-json";
+  provider: "TiDB Cloud" | "MySQL" | "Local JSON";
+  database: string;
+  host: string | null;
+} {
+  const uri = getDatabaseUrl();
+  if (!uri) {
+    return {
+      mode: "local-json",
+      provider: "Local JSON",
+      database: "adaredi-orders.json",
+      host: null,
+    };
+  }
+  try {
+    const parsed = new URL(uri);
+    const host = parsed.hostname || null;
+    const dbName = parsed.pathname.replace(/^\/+/, "") || "mysql";
+    const provider =
+      host && host.toLowerCase().includes("tidbcloud.com")
+        ? "TiDB Cloud"
+        : "MySQL";
+    return {
+      mode: "mysql",
+      provider,
+      database: decodeURIComponent(dbName),
+      host,
+    };
+  } catch {
+    return {
+      mode: "mysql",
+      provider: uri.includes("tidbcloud.com") ? "TiDB Cloud" : "MySQL",
+      database: "MySQL",
+      host: null,
+    };
+  }
 }
 
 function getDataFilePath(): string {
@@ -67,8 +127,9 @@ async function ensureMysqlInit(): Promise<Pool> {
       await pool.query(`
         CREATE TABLE IF NOT EXISTS orders (
           id BIGINT PRIMARY KEY AUTO_INCREMENT,
+          order_no VARCHAR(100) NULL,
           created_at TIMESTAMP NOT NULL,
-          waybill_no VARCHAR(50) NOT NULL UNIQUE,
+          waybill_no VARCHAR(50) NULL UNIQUE,
           customer_name VARCHAR(150) NOT NULL,
           primary_phone VARCHAR(20) NOT NULL,
           secondary_phone VARCHAR(20),
@@ -116,6 +177,15 @@ async function ensureMysqlInit(): Promise<Pool> {
           selling_price DECIMAL(12,2) NOT NULL,
           unit_profit DECIMAL(12,2) NOT NULL,
           updated_at TIMESTAMP NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      `);
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS storefront_order_sync (
+          storefront_order_id VARCHAR(100) PRIMARY KEY,
+          order_number VARCHAR(100) NOT NULL,
+          erp_order_id BIGINT NULL,
+          synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
 
@@ -181,9 +251,441 @@ function toMysqlTs(iso?: string | null): string | null {
   return d.toISOString().slice(0, 19).replace("T", " ");
 }
 
+function mapStorefrontBedsheetType(
+  sheetStyle: unknown,
+  variantId: unknown,
+  sku: unknown
+): BedsheetType {
+  const combined = `${sheetStyle ?? ""} ${variantId ?? ""} ${sku ?? ""}`;
+  return /fitted|-ft\b/i.test(combined) ? "FITTED" : "FLAT";
+}
+
+function mapStorefrontBedSize(
+  size: unknown,
+  variantId: unknown,
+  sku: unknown
+): BedSize {
+  const combined = `${size ?? ""} ${variantId ?? ""} ${sku ?? ""}`;
+  if (/super[\s_-]*king|-sk\b/i.test(combined)) return "SUPER_KING";
+  if (/\bking\b|-kg\b/i.test(combined)) return "KING";
+  if (/\bqueen\b|-qn\b/i.test(combined)) return "QUEEN";
+  if (/\bdouble\b|-db\b/i.test(combined)) return "DOUBLE";
+  if (/\bsingle\b|-sg\b/i.test(combined)) return "SINGLE";
+  return "QUEEN";
+}
+
+async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
+  if (globalThis.__adarediOrderNoSchemaReady) return;
+
+  const [orderNoCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'order_no'"
+  );
+  if (orderNoCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN order_no VARCHAR(100) NULL AFTER id"
+    );
+  }
+
+  const [waybillCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'waybill_no'"
+  );
+  if (waybillCol.length > 0 && String(waybillCol[0].Null).toUpperCase() === "NO") {
+    await pool.query(
+      "ALTER TABLE orders MODIFY COLUMN waybill_no VARCHAR(50) NULL"
+    );
+  }
+
+  // Migrate previously imported storefront orders where order_number (ADR-...) was placed into waybill_no
+  await pool.query(`
+    UPDATE orders
+    SET order_no = waybill_no,
+        waybill_no = NULL
+    WHERE order_no IS NULL
+      AND waybill_no LIKE 'ADR-%'
+  `);
+
+  globalThis.__adarediOrderNoSchemaReady = true;
+}
+
+export async function syncStorefrontOrders(options?: {
+  force?: boolean;
+  resyncMissing?: boolean;
+}): Promise<{
+  storefrontLinked: boolean;
+  importedCount: number;
+  totalStorefrontOrders: number;
+}> {
+  if (getDatabaseMode() !== "mysql") {
+    return {
+      storefrontLinked: false,
+      importedCount: 0,
+      totalStorefrontOrders: 0,
+    };
+  }
+
+  const cached = globalThis.__adarediLastStorefrontSync;
+  if (
+    !options?.force &&
+    !options?.resyncMissing &&
+    cached &&
+    Date.now() - cached.at < 5000
+  ) {
+    return {
+      storefrontLinked: cached.storefrontLinked,
+      importedCount: 0,
+      totalStorefrontOrders: cached.totalStorefrontOrders,
+    };
+  }
+
+  if (globalThis.__adarediStorefrontSyncPromise) {
+    return globalThis.__adarediStorefrontSyncPromise;
+  }
+
+  const run = (async () => {
+    const pool = await ensureMysqlInit();
+    await ensureOrderNoColumnAndMigration(pool);
+    if (!globalThis.__adarediStorefrontTableReady) {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS storefront_order_sync (
+          storefront_order_id VARCHAR(100) PRIMARY KEY,
+          order_number VARCHAR(100) NOT NULL,
+          erp_order_id BIGINT NULL,
+          synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      `);
+      globalThis.__adarediStorefrontTableReady = true;
+    }
+    const [tblRows] = await pool.query<RowDataPacket[]>(
+      "SHOW TABLES LIKE 'adaredi_orders'"
+    );
+    if (tblRows.length === 0) {
+      globalThis.__adarediLastStorefrontSync = {
+        at: Date.now(),
+        storefrontLinked: false,
+        totalStorefrontOrders: 0,
+      };
+      return {
+        storefrontLinked: false,
+        importedCount: 0,
+        totalStorefrontOrders: 0,
+      };
+    }
+
+    if (options?.resyncMissing) {
+      await pool.query(`
+        DELETE s
+        FROM storefront_order_sync s
+        LEFT JOIN orders o ON o.id = s.erp_order_id
+        WHERE s.erp_order_id IS NULL OR o.id IS NULL
+      `);
+    }
+
+    const [[countRows], [unsyncedOrders]] = await Promise.all([
+      pool.query<RowDataPacket[]>(
+        "SELECT COUNT(*) AS cnt FROM adaredi_orders"
+      ),
+      pool.query<RowDataPacket[]>(`
+        SELECT ao.*
+        FROM adaredi_orders ao
+        LEFT JOIN storefront_order_sync s ON s.storefront_order_id = ao.id
+        WHERE s.storefront_order_id IS NULL
+        ORDER BY ao.created_at ASC
+      `),
+    ]);
+
+    const totalStorefrontOrders = Number(countRows[0]?.cnt ?? 0);
+    if (unsyncedOrders.length === 0) {
+      globalThis.__adarediLastStorefrontSync = {
+        at: Date.now(),
+        storefrontLinked: true,
+        totalStorefrontOrders,
+      };
+      return {
+        storefrontLinked: true,
+        importedCount: 0,
+        totalStorefrontOrders,
+      };
+    }
+
+    const sfOrderIds = unsyncedOrders.map((r) => String(r.id));
+    const placeholders = sfOrderIds.map(() => "?").join(", ");
+
+    const [[sfItemRows], [ruleRows]] = await Promise.all([
+      pool.query<RowDataPacket[]>(
+        `SELECT * FROM adaredi_order_items WHERE order_id IN (${placeholders}) ORDER BY id ASC`,
+        sfOrderIds
+      ),
+      pool.query<RowDataPacket[]>("SELECT * FROM pricing_rules ORDER BY id ASC"),
+    ]);
+
+    const rules: PricingRule[] = ruleRows.map((r) => ({
+      id: Number(r.id),
+      itemKey: String(r.item_key),
+      bedsheetType: r.bedsheet_type ? (String(r.bedsheet_type) as BedsheetType) : null,
+      bedSize: r.bed_size ? (String(r.bed_size) as BedSize) : null,
+      itemLabel: String(r.item_label),
+      sellingPrice: Number(r.selling_price),
+      unitProfit: Number(r.unit_profit),
+      updatedAt: r.updated_at ? toIso(r.updated_at) : null,
+    }));
+    const pricing = buildPricingMaps(rules);
+
+    const itemsBySfOrder = new Map<string, RowDataPacket[]>();
+    for (const row of sfItemRows) {
+      const key = String(row.order_id);
+      const list = itemsBySfOrder.get(key) ?? [];
+      list.push(row);
+      itemsBySfOrder.set(key, list);
+    }
+
+    let importedCount = 0;
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const [maxRows] = await conn.query<RowDataPacket[]>(
+        "SELECT COALESCE(MAX(id), 0) AS maxId FROM orders"
+      );
+      let nextOrderId = Number(maxRows[0]?.maxId ?? 0) + 1;
+
+      for (const ao of unsyncedOrders) {
+        const sfId = String(ao.id);
+        const rawOrderNo = String(ao.order_number || sfId).trim();
+        const orderNo = (rawOrderNo || sfId).slice(0, 100);
+
+        const [existingOrd] = await conn.query<RowDataPacket[]>(
+          "SELECT id FROM orders WHERE order_no = ? OR waybill_no = ? LIMIT 1",
+          [orderNo, orderNo.slice(0, 50)]
+        );
+        if (existingOrd.length > 0) {
+          const existingId = Number(existingOrd[0].id);
+          await conn.query(
+            `UPDATE orders
+             SET order_no = COALESCE(order_no, ?),
+                 waybill_no = CASE WHEN waybill_no = ? THEN NULL ELSE waybill_no END
+             WHERE id = ?`,
+            [orderNo, orderNo.slice(0, 50), existingId]
+          );
+          await conn.query(
+            `INSERT INTO storefront_order_sync (storefront_order_id, order_number, erp_order_id)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE erp_order_id = VALUES(erp_order_id)`,
+            [sfId, orderNo, existingId]
+          );
+          continue;
+        }
+
+        const rawItems = itemsBySfOrder.get(sfId) ?? [];
+        const mappedItems =
+          rawItems.length > 0
+            ? rawItems.map((it) => {
+                const bedsheetType = mapStorefrontBedsheetType(
+                  it.sheet_style,
+                  it.variant_id,
+                  it.sku
+                );
+                const bedSize = mapStorefrontBedSize(
+                  it.size,
+                  it.variant_id,
+                  it.sku
+                );
+                const quantity = Math.max(1, Number(it.quantity) || 1);
+                const rawUnit = Number(it.unit_price);
+                const unitSellingPrice =
+                  rawUnit > 0
+                    ? rawUnit
+                    : pricing.sellingPrices[bedsheetType][bedSize];
+                const unitProfit = pricing.unitProfits[bedsheetType][bedSize];
+                const rawLine = Number(it.line_total);
+                const lineSellingPrice =
+                  rawLine > 0 ? rawLine : unitSellingPrice * quantity;
+                const lineProfit = unitProfit * quantity;
+                const beddingDesign = (
+                  String(
+                    it.product_name || it.product_slug || "Adaredi Bedsheet"
+                  ).trim() || "Adaredi Bedsheet"
+                ).slice(0, 200);
+
+                return {
+                  bedsheetType,
+                  bedSize,
+                  beddingDesign,
+                  quantity,
+                  pillowcaseQuantity: 0,
+                  unitSellingPrice,
+                  unitProfit,
+                  lineSellingPrice,
+                  lineProfit,
+                };
+              })
+            : [
+                {
+                  bedsheetType: "FLAT" as BedsheetType,
+                  bedSize: "QUEEN" as BedSize,
+                  beddingDesign: "Website Order Item",
+                  quantity: 1,
+                  pillowcaseQuantity: 0,
+                  unitSellingPrice:
+                    Number(ao.subtotal) > 0
+                      ? Number(ao.subtotal)
+                      : pricing.sellingPrices.FLAT.QUEEN,
+                  unitProfit: pricing.unitProfits.FLAT.QUEEN,
+                  lineSellingPrice:
+                    Number(ao.subtotal) > 0
+                      ? Number(ao.subtotal)
+                      : pricing.sellingPrices.FLAT.QUEEN,
+                  unitProfitTotal: pricing.unitProfits.FLAT.QUEEN,
+                  lineProfit: pricing.unitProfits.FLAT.QUEEN,
+                },
+              ];
+
+        const discount = Math.max(0, Number(ao.discount_amount) || 0);
+        const deliveryCharge = Math.max(0, Number(ao.shipping_fee) || 0);
+        const totals = calculateOrderTotals(
+          mappedItems,
+          discount,
+          deliveryCharge
+        );
+
+        const paymentMethod = String(ao.payment_method || "cod")
+          .trim()
+          .toLowerCase();
+        const isCod =
+          paymentMethod === "cod" ||
+          paymentMethod === "cash_on_delivery" ||
+          paymentMethod === "cash";
+        const rawTotal = Number(ao.total);
+        const codValue = isCod
+          ? rawTotal > 0
+            ? rawTotal
+            : Math.max(
+                0,
+                totals.totalSellingPrice - discount + deliveryCharge
+              )
+          : 0;
+
+        const addressParts = [ao.address_line1, ao.address_line2]
+          .map((v) => String(v ?? "").trim())
+          .filter(Boolean);
+        const address = (addressParts.join(", ") || "Website Order").slice(
+          0,
+          500
+        );
+        const customerName = (
+          String(ao.customer_name || "Customer").trim() || "Customer"
+        ).slice(0, 150);
+        const primaryPhone = (
+          String(ao.customer_phone || "0000000000").trim() || "0000000000"
+        ).slice(0, 20);
+        const nearestCity = (
+          String(ao.city || "Colombo").trim() || "Colombo"
+        ).slice(0, 100);
+        const district = (
+          String(ao.district || nearestCity || "Colombo").trim() || "Colombo"
+        ).slice(0, 100);
+        const createdAtTs =
+          toMysqlTs(toIso(ao.created_at)) ??
+          toMysqlTs(new Date().toISOString());
+        const statusLabel = String(ao.status || "pending").trim();
+        const syncNote =
+          `Website (${paymentMethod.toUpperCase()} • ${statusLabel})`.slice(
+            0,
+            500
+          );
+
+        const erpOrderId = nextOrderId++;
+        await conn.query(
+          `INSERT INTO orders (
+             id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
+             address, nearest_city, district, weight, delivery_charge, cod_value, discount,
+             total_selling_price, gross_profit, net_profit, curfox_sync_status,
+             curfox_sync_message, curfox_synced_at, curfox_last_status
+           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
+          [
+            erpOrderId,
+            orderNo,
+            createdAtTs,
+            customerName,
+            primaryPhone,
+            address,
+            nearestCity,
+            district,
+            deliveryCharge,
+            codValue,
+            discount,
+            totals.totalSellingPrice,
+            totals.grossProfit,
+            totals.netProfit,
+            syncNote,
+          ]
+        );
+
+        for (const it of mappedItems) {
+          await conn.query(
+            `INSERT INTO order_items (
+               order_id, bedsheet_type, bed_size, bedding_design, quantity,
+               pillowcase_quantity, unit_selling_price, unit_profit,
+               line_selling_price, line_profit
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              erpOrderId,
+              it.bedsheetType,
+              it.bedSize,
+              it.beddingDesign,
+              it.quantity,
+              it.pillowcaseQuantity,
+              it.unitSellingPrice,
+              it.unitProfit,
+              it.lineSellingPrice,
+              it.lineProfit,
+            ]
+          );
+        }
+
+        await conn.query(
+          `INSERT INTO storefront_order_sync (storefront_order_id, order_number, erp_order_id)
+           VALUES (?, ?, ?)
+           ON DUPLICATE KEY UPDATE erp_order_id = VALUES(erp_order_id)`,
+          [sfId, orderNo, erpOrderId]
+        );
+
+        importedCount++;
+      }
+
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    globalThis.__adarediLastStorefrontSync = {
+      at: Date.now(),
+      storefrontLinked: true,
+      totalStorefrontOrders,
+    };
+
+    return {
+      storefrontLinked: true,
+      importedCount,
+      totalStorefrontOrders,
+    };
+  })();
+
+  globalThis.__adarediStorefrontSyncPromise = run;
+  try {
+    return await run;
+  } finally {
+    globalThis.__adarediStorefrontSyncPromise = undefined;
+  }
+}
+
 export async function readStore(): Promise<AdarediStoreData> {
   if (getDatabaseMode() === "mysql") {
     const pool = await ensureMysqlInit();
+    await ensureOrderNoColumnAndMigration(pool);
+    await syncStorefrontOrders();
     const [[orderRows], [itemRows], [ruleRows]] = await Promise.all([
       pool.query<RowDataPacket[]>("SELECT * FROM orders ORDER BY created_at DESC, id DESC"),
       pool.query<RowDataPacket[]>("SELECT * FROM order_items ORDER BY id ASC"),
@@ -219,8 +721,9 @@ export async function readStore(): Promise<AdarediStoreData> {
       if (id > maxOrderId) maxOrderId = id;
       return {
         id,
+        orderNo: r.order_no ? String(r.order_no) : null,
         createdAt: toIso(r.created_at),
-        waybillNo: String(r.waybill_no),
+        waybillNo: r.waybill_no ? String(r.waybill_no) : "",
         customerName: String(r.customer_name),
         primaryPhone: String(r.primary_phone),
         secondaryPhone: r.secondary_phone ? String(r.secondary_phone) : null,
@@ -311,15 +814,17 @@ export async function mutateStore<T>(
         }
 
         for (const o of data.orders) {
+          const cleanWaybill = o.waybillNo ? o.waybillNo.trim() : "";
+          const cleanOrderNo = o.orderNo ? o.orderNo.trim() : "";
           await conn.query(
             `INSERT INTO orders (
-               id, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
+               id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
                address, nearest_city, district, weight, delivery_charge, cod_value, discount,
                total_selling_price, gross_profit, net_profit, curfox_sync_status,
                curfox_sync_message, curfox_synced_at, curfox_last_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
-               created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
+               order_no = VALUES(order_no), created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
                customer_name = VALUES(customer_name), primary_phone = VALUES(primary_phone),
                secondary_phone = VALUES(secondary_phone), address = VALUES(address),
                nearest_city = VALUES(nearest_city), district = VALUES(district),
@@ -331,8 +836,9 @@ export async function mutateStore<T>(
                curfox_last_status = VALUES(curfox_last_status)`,
             [
               o.id,
+              cleanOrderNo || null,
               toMysqlTs(o.createdAt),
-              o.waybillNo,
+              cleanWaybill || null,
               o.customerName,
               o.primaryPhone,
               o.secondaryPhone ?? null,
@@ -574,6 +1080,7 @@ export async function buildDashboardView(periodDays: number): Promise<DashboardV
     byBeddingDesign: groupDesigns(filtered),
     recentOrders: filtered.slice(0, 10).map((o) => ({
       id: o.id,
+      orderNo: o.orderNo ?? null,
       waybillNo: o.waybillNo,
       customerName: o.customerName,
       district: o.district,

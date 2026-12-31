@@ -9,6 +9,7 @@ import {
   Pencil,
   Trash2,
   Truck,
+  RefreshCw,
 } from "lucide-react";
 import { formatDateTime, formatLKR } from "@/lib/format";
 import { Badge } from "@/components/ui/Badge";
@@ -19,6 +20,8 @@ export default function OrdersListPage() {
   const [search, setSearch] = useState("");
   const [syncFilter, setSyncFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
+  const [syncingWebsite, setSyncingWebsite] = useState(false);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,12 +36,45 @@ export default function OrdersListPage() {
 
   useEffect(() => {
     load();
+    const onSynced = () => {
+      load();
+    };
+    window.addEventListener("adaredi:orders-synced", onSynced);
+    return () => window.removeEventListener("adaredi:orders-synced", onSynced);
   }, [load]);
 
+  const handleSyncWebsite = async () => {
+    if (syncingWebsite) return;
+    setSyncingWebsite(true);
+    setSyncMessage(null);
+    try {
+      const res = await fetch("/api/orders/sync-storefront", {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        await load();
+        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+        setSyncMessage(
+          !json.storefrontLinked
+            ? "No adaredi_orders table found in current database."
+            : json.importedCount > 0
+              ? `Imported ${json.importedCount} website order(s) from TiDB.`
+              : `Up to date with website (${json.totalStorefrontOrders} storefront orders).`
+        );
+      } else {
+        setSyncMessage(json.error || "Failed to sync website orders.");
+      }
+    } finally {
+      setSyncingWebsite(false);
+    }
+  };
+
   const handleDelete = async (order: CustomerOrder) => {
+    const label = order.orderNo || order.waybillNo || `#${order.id}`;
     if (
       !window.confirm(
-        `Delete order ${order.waybillNo} (${order.customerName})? This cannot be undone.`
+        `Delete order ${label} (${order.customerName})? This cannot be undone.`
       )
     ) {
       return;
@@ -52,7 +88,8 @@ export default function OrdersListPage() {
     if (syncFilter !== "ALL" && o.curfoxSyncStatus !== syncFilter) return false;
     if (!q) return true;
     return (
-      o.waybillNo.toLowerCase().includes(q) ||
+      (o.orderNo || "").toLowerCase().includes(q) ||
+      (o.waybillNo || "").toLowerCase().includes(q) ||
       o.customerName.toLowerCase().includes(q) ||
       o.primaryPhone.toLowerCase().includes(q) ||
       o.nearestCity.toLowerCase().includes(q) ||
@@ -75,10 +112,36 @@ export default function OrdersListPage() {
             {orders.length} orders • Selling prices, net profits, and Royal Express (Curfox) status
           </p>
         </div>
-        <Link href="/orders/new" className="erp-btn-primary text-xs">
-          <PlusCircle className="w-4 h-4" /> New Order
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncWebsite}
+            disabled={syncingWebsite}
+            className="erp-btn-secondary text-xs"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${syncingWebsite ? "animate-spin text-sage" : ""}`}
+            />
+            {syncingWebsite ? "Syncing..." : "Sync Website Orders"}
+          </button>
+          <Link href="/orders/new" className="erp-btn-primary text-xs">
+            <PlusCircle className="w-4 h-4" /> New Order
+          </Link>
+        </div>
       </div>
+
+      {syncMessage && (
+        <div className="px-4 py-2.5 rounded-xl bg-cream border border-sand text-xs text-ink flex items-center justify-between">
+          <span>{syncMessage}</span>
+          <button
+            type="button"
+            onClick={() => setSyncMessage(null)}
+            className="text-muted hover:text-ink font-semibold ml-4"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="erp-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -87,7 +150,7 @@ export default function OrdersListPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search waybill, customer, phone, city, district..."
+            placeholder="Search order no, waybill, customer, phone, city, district..."
             className="erp-input pl-8 py-1.5 text-xs"
           />
         </div>
@@ -114,7 +177,7 @@ export default function OrdersListPage() {
           <table className="w-full text-left text-xs">
             <thead className="bg-oat/70 border-b border-sand text-muted">
               <tr>
-                <th className="px-4 py-3 font-semibold">Waybill &amp; Date</th>
+                <th className="px-4 py-3 font-semibold">Order No &amp; Waybill</th>
                 <th className="px-4 py-3 font-semibold">Customer &amp; Location</th>
                 <th className="px-4 py-3 font-semibold">Items</th>
                 <th className="px-4 py-3 font-semibold">Royal Express</th>
@@ -144,9 +207,22 @@ export default function OrdersListPage() {
                         href={`/orders/${o.id}`}
                         className="font-mono font-bold text-sage hover:underline"
                       >
-                        {o.waybillNo}
+                        {o.orderNo || o.waybillNo || `#${o.id}`}
                       </Link>
-                      <div className="text-[11px] text-muted">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {o.waybillNo ? (
+                          o.orderNo ? (
+                            <span className="font-mono text-ink font-semibold">
+                              WB: {o.waybillNo}
+                            </span>
+                          ) : null
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-semibold text-[10px]">
+                            Waybill Pending
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-muted mt-0.5">
                         {formatDateTime(o.createdAt)}
                       </div>
                     </td>

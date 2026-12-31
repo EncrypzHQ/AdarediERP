@@ -22,6 +22,8 @@ export default function OrderDetailPage() {
   const id = String(params.id || "");
 
   const [order, setOrder] = useState<CustomerOrder | null>(null);
+  const [waybillDraft, setWaybillDraft] = useState("");
+  const [savingWaybill, setSavingWaybill] = useState(false);
   const [tracking, setTracking] = useState<CurfoxTrackingEvent[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [trackingLoading, setTrackingLoading] = useState(false);
@@ -30,7 +32,9 @@ export default function OrderDetailPage() {
   const load = useCallback(async () => {
     const res = await fetch(`/api/orders/${id}`);
     if (res.ok) {
-      setOrder(await res.json());
+      const loaded = (await res.json()) as CustomerOrder;
+      setOrder(loaded);
+      setWaybillDraft(loaded.waybillNo || "");
     }
   }, [id]);
 
@@ -38,16 +42,68 @@ export default function OrderDetailPage() {
     load();
   }, [load]);
 
+  const handleSaveWaybill = async () => {
+    if (!order) return null;
+    const trimmed = waybillDraft.trim();
+    setSavingWaybill(true);
+    setMessage("");
+    try {
+      const res = await fetch(`/api/orders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ waybillNo: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessage(data.error || "Failed to save Waybill ID");
+        return null;
+      }
+      setOrder(data);
+      setWaybillDraft(data.waybillNo || "");
+      setMessage(
+        trimmed
+          ? `Saved Royal Express Waybill ID: ${trimmed}`
+          : "Cleared Waybill ID"
+      );
+      return data as CustomerOrder;
+    } finally {
+      setSavingWaybill(false);
+    }
+  };
+
   const handleSyncCurfox = async () => {
+    const trimmedWb = waybillDraft.trim();
+    if (!trimmedWb) {
+      setMessage(
+        "Enter a Royal Express Waybill ID below before pushing to Royal Express."
+      );
+      return;
+    }
+
     setSyncing(true);
     setMessage("");
     try {
+      if (order && trimmedWb !== (order.waybillNo || "")) {
+        const wbRes = await fetch(`/api/orders/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ waybillNo: trimmedWb }),
+        });
+        const wbData = await wbRes.json();
+        if (!wbRes.ok) {
+          setMessage(wbData.error || "Failed to save Waybill ID");
+          return;
+        }
+        setOrder(wbData);
+      }
+
       const res = await fetch(`/api/orders/${id}/curfox/sync`, {
         method: "POST",
       });
       const data = await res.json();
       if (res.ok) {
         setOrder(data);
+        setWaybillDraft(data.waybillNo || "");
         setMessage(data.curfoxSyncMessage || "Sync request completed.");
       } else {
         setMessage(data.error || "Curfox sync failed");
@@ -76,7 +132,8 @@ export default function OrderDetailPage() {
 
   const handleDelete = async () => {
     if (!order) return;
-    if (!window.confirm(`Delete order ${order.waybillNo}?`)) return;
+    const label = order.orderNo || order.waybillNo || `#${order.id}`;
+    if (!window.confirm(`Delete order ${label}?`)) return;
     const res = await fetch(`/api/orders/${order.id}`, { method: "DELETE" });
     if (res.ok) router.push("/orders");
   };
@@ -95,10 +152,15 @@ export default function OrderDetailPage() {
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to All Orders
           </Link>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold font-mono text-ink">
-              {order.waybillNo}
+              {order.orderNo || order.waybillNo || `Order #${order.id}`}
             </h1>
+            {order.waybillNo ? (
+              <Badge tone="blue">Waybill: {order.waybillNo}</Badge>
+            ) : (
+              <Badge tone="amber">Waybill Not Assigned</Badge>
+            )}
             <Badge
               tone={
                 order.curfoxSyncStatus === "SYNCED"
@@ -112,7 +174,8 @@ export default function OrderDetailPage() {
             </Badge>
           </div>
           <p className="text-xs text-muted mt-0.5">
-            Created {formatDateTime(order.createdAt)} • Order #{order.id}
+            Created {formatDateTime(order.createdAt)} • ERP ID #{order.id}
+            {order.orderNo ? ` • Order No: ${order.orderNo}` : ""}
           </p>
         </div>
 
@@ -223,8 +286,8 @@ export default function OrderDetailPage() {
                 </button>
                 <button
                   onClick={handleRefreshTracking}
-                  disabled={trackingLoading}
-                  className="erp-btn-secondary text-xs"
+                  disabled={trackingLoading || !order.waybillNo}
+                  className="erp-btn-secondary text-xs disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${trackingLoading ? "animate-spin" : ""}`}
@@ -232,6 +295,30 @@ export default function OrderDetailPage() {
                   Refresh Tracking
                 </button>
               </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-oat/70 border border-sand flex flex-col sm:flex-row sm:items-end gap-3 text-xs">
+              <div className="flex-1">
+                <label className="font-semibold text-ink block mb-1">
+                  Royal Express Waybill ID
+                </label>
+                <input
+                  value={waybillDraft}
+                  onChange={(e) => setWaybillDraft(e.target.value)}
+                  placeholder="Scan or enter courier waybill barcode (e.g. RE12345678)"
+                  className="erp-input font-mono py-1.5 text-xs"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveWaybill}
+                disabled={
+                  savingWaybill || waybillDraft.trim() === (order.waybillNo || "")
+                }
+                className="erp-btn-secondary text-xs py-2 disabled:opacity-50"
+              >
+                {savingWaybill ? "Saving..." : "Save Waybill ID"}
+              </button>
             </div>
 
             {order.curfoxSyncMessage && (

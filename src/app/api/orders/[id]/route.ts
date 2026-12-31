@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mutateStore, readStore } from "@/server/db";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
-import { orderRequestSchema } from "@/app/api/orders/route";
+import { orderRequestSchema } from "@/server/validation";
 import type { BedSize, BedsheetType, OrderItem } from "@/server/types";
 
 export async function GET(
@@ -42,16 +42,21 @@ export async function PUT(
     }
 
     const d = parsed.data;
-    const waybillNo = d.waybillNo.trim();
+    const waybillNo = (d.waybillNo || "").trim();
+    const orderNo =
+      d.orderNo !== undefined ? d.orderNo?.trim() || null : undefined;
 
     const updated = await mutateStore((store) => {
       const ord = store.orders.find((o) => o.id === numId);
       if (!ord) throw new Error(`NOT_FOUND:Order not found: ${id}`);
 
       if (
+        waybillNo.length > 0 &&
         ord.waybillNo.toLowerCase() !== waybillNo.toLowerCase() &&
         store.orders.some(
-          (o) => o.waybillNo.toLowerCase() === waybillNo.toLowerCase()
+          (o) =>
+            o.waybillNo &&
+            o.waybillNo.toLowerCase() === waybillNo.toLowerCase()
         )
       ) {
         throw new Error(`DUPLICATE:Waybill already exists: ${waybillNo}`);
@@ -84,6 +89,9 @@ export async function PUT(
       });
 
       const totals = calculateOrderTotals(items, d.discount, d.deliveryCharge);
+      if (orderNo !== undefined) {
+        ord.orderNo = orderNo;
+      }
       ord.waybillNo = waybillNo;
       ord.customerName = d.customerName.trim();
       ord.primaryPhone = d.primaryPhone.trim();
@@ -127,6 +135,77 @@ export async function PUT(
     }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Failed to update order" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await context.params;
+    const numId = Number(id);
+    const body = (await req.json()) as {
+      waybillNo?: string;
+      orderNo?: string | null;
+    };
+    const nextWaybill =
+      body.waybillNo !== undefined ? String(body.waybillNo).trim() : undefined;
+    const nextOrderNo =
+      body.orderNo !== undefined
+        ? body.orderNo
+          ? String(body.orderNo).trim()
+          : null
+        : undefined;
+
+    const updated = await mutateStore((store) => {
+      const ord = store.orders.find((o) => o.id === numId);
+      if (!ord) throw new Error(`NOT_FOUND:Order not found: ${id}`);
+
+      if (
+        nextWaybill !== undefined &&
+        nextWaybill.length > 0 &&
+        ord.waybillNo.toLowerCase() !== nextWaybill.toLowerCase() &&
+        store.orders.some(
+          (o) =>
+            o.waybillNo &&
+            o.waybillNo.toLowerCase() === nextWaybill.toLowerCase()
+        )
+      ) {
+        throw new Error(`DUPLICATE:Waybill already exists: ${nextWaybill}`);
+      }
+
+      if (nextWaybill !== undefined && ord.waybillNo !== nextWaybill) {
+        ord.waybillNo = nextWaybill;
+        if (ord.curfoxSyncStatus === "SYNCED") {
+          ord.curfoxSyncStatus = "NOT_SYNCED";
+          ord.curfoxSyncedAt = null;
+        }
+      }
+      if (nextOrderNo !== undefined) {
+        ord.orderNo = nextOrderNo;
+      }
+      return ord;
+    });
+
+    return NextResponse.json(updated);
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith("NOT_FOUND:")) {
+      return NextResponse.json(
+        { error: err.message.replace("NOT_FOUND:", "") },
+        { status: 404 }
+      );
+    }
+    if (err instanceof Error && err.message.startsWith("DUPLICATE:")) {
+      return NextResponse.json(
+        { error: err.message.replace("DUPLICATE:", "") },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to update waybill" },
       { status: 500 }
     );
   }

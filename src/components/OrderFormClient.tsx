@@ -38,6 +38,7 @@ export function OrderFormClient({
   const isEdit = Boolean(existingOrder);
 
   const [pricing, setPricing] = useState<PricingPayload | null>(null);
+  const [orderNo, setOrderNo] = useState(existingOrder?.orderNo ?? "");
   const [waybillNo, setWaybillNo] = useState(existingOrder?.waybillNo ?? "");
   const [customerName, setCustomerName] = useState(
     existingOrder?.customerName ?? ""
@@ -180,6 +181,7 @@ export function OrderFormClient({
     setSaving(true);
     try {
       const payload = {
+        orderNo: orderNo.trim() || null,
         waybillNo: waybillNo.trim(),
         customerName: customerName.trim(),
         primaryPhone: primaryPhone.trim(),
@@ -235,7 +237,9 @@ export function OrderFormClient({
             <ArrowLeft className="w-3.5 h-3.5" /> Back to All Orders
           </Link>
           <h1 className="text-2xl font-bold text-ink">
-            {isEdit ? `Edit Order ${existingOrder?.waybillNo}` : "Create New Order"}
+            {isEdit
+              ? `Edit Order ${existingOrder?.orderNo || existingOrder?.waybillNo || `#${existingOrder?.id}`}`
+              : "Create New Order"}
           </h1>
         </div>
         <button type="submit" disabled={saving} className="erp-btn-primary text-xs">
@@ -258,16 +262,29 @@ export function OrderFormClient({
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
-                <label className="font-semibold block mb-1">Waybill Number *</label>
+                <label className="font-semibold block mb-1">
+                  Order Number (Website / Ref)
+                </label>
                 <input
-                  required
-                  placeholder="WB89216"
+                  placeholder="Optional (e.g. ADR-20261231-1001)"
+                  value={orderNo}
+                  onChange={(e) => setOrderNo(e.target.value)}
+                  className="erp-input font-mono"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">
+                  Royal Express Waybill ID {pushToCurfox ? "*" : "(Optional)"}
+                </label>
+                <input
+                  required={pushToCurfox}
+                  placeholder="Assign when packing (e.g. WB89216)"
                   value={waybillNo}
                   onChange={(e) => setWaybillNo(e.target.value)}
                   className="erp-input font-mono"
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className="font-semibold block mb-1">Customer Name *</label>
                 <input
                   required
