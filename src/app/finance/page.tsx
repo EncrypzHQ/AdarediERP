@@ -19,6 +19,7 @@ import {
   AlertTriangle,
   X,
 } from "lucide-react";
+import { getCurfoxStatusInfo } from "@/lib/curfox-status";
 import { formatDate, formatLKR } from "@/lib/format";
 import { Badge } from "@/components/ui/Badge";
 import type {
@@ -957,15 +958,19 @@ export default function FinancePage() {
                 })
                 .map((o) => {
                   const ref = o.orderNo || o.waybillNo || `#${o.id}`;
+                  const cf = getCurfoxStatusInfo(o);
                   return (
                     <div
                       key={o.id}
                       className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-oat border border-sand"
                     >
                       <div className="text-xs min-w-0">
-                        <div className="font-mono font-bold text-ink">
-                          {ref}
-                          {o.waybillNo && o.orderNo ? ` • WB: ${o.waybillNo}` : ""}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-ink">
+                            {ref}
+                            {o.waybillNo && o.orderNo ? ` • WB: ${o.waybillNo}` : ""}
+                          </span>
+                          <Badge tone={cf.tone}>{cf.label}</Badge>
                         </div>
                         <div className="text-ink font-medium truncate">
                           {o.customerName} ({o.district})
@@ -1058,15 +1063,19 @@ export default function FinancePage() {
                 })
                 .map((o) => {
                   const ref = o.orderNo || o.waybillNo || `#${o.id}`;
+                  const cf = getCurfoxStatusInfo(o);
                   return (
                     <div
                       key={o.id}
                       className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-oat border border-sand"
                     >
                       <div className="text-xs min-w-0">
-                        <div className="font-mono font-bold text-ink">
-                          {ref}
-                          {o.waybillNo && o.orderNo ? ` • WB: ${o.waybillNo}` : ""}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono font-bold text-ink">
+                            {ref}
+                            {o.waybillNo && o.orderNo ? ` • WB: ${o.waybillNo}` : ""}
+                          </span>
+                          <Badge tone={cf.tone}>{cf.label}</Badge>
                         </div>
                         <div className="text-ink font-medium truncate">
                           {o.customerName} ({o.district})

@@ -12,6 +12,7 @@ import {
   MapPin,
   Phone,
 } from "lucide-react";
+import { getCurfoxStatusInfo } from "@/lib/curfox-status";
 import {
   formatDesignCodeBadge,
   formatDesignLabel,
@@ -130,22 +131,33 @@ export default function OrderDetailPage() {
     }
   };
 
-  const handleRefreshTracking = async () => {
-    setTrackingLoading(true);
-    setMessage("");
-    try {
-      const res = await fetch(`/api/orders/${id}/curfox/tracking`);
-      const data = await res.json();
-      if (res.ok) {
-        setTracking(Array.isArray(data) ? data : []);
-        load();
-      } else {
-        setMessage(data.error || "Could not refresh tracking");
+  const handleRefreshTracking = useCallback(
+    async (silent = false) => {
+      setTrackingLoading(true);
+      if (!silent) setMessage("");
+      try {
+        const res = await fetch(`/api/orders/${id}/curfox/tracking`);
+        const data = await res.json();
+        if (res.ok) {
+          setTracking(Array.isArray(data) ? data : []);
+          await load();
+        } else if (!silent) {
+          setMessage(data.error || "Could not refresh tracking");
+        }
+      } finally {
+        setTrackingLoading(false);
       }
-    } finally {
-      setTrackingLoading(false);
+    },
+    [id, load]
+  );
+
+  useEffect(() => {
+    if (order?.waybillNo && order.waybillNo.trim().length > 0) {
+      handleRefreshTracking(true);
     }
-  };
+    // Only auto-sync live tracking once when the order's waybill is first loaded
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.id, order?.waybillNo]);
 
   const handleStatusChange = async (nextStatus: OrderStatus) => {
     if (!order) return;
@@ -202,17 +214,15 @@ export default function OrderDetailPage() {
             ) : (
               <Badge tone="amber">Waybill Not Assigned</Badge>
             )}
-            <Badge
-              tone={
-                order.curfoxSyncStatus === "SYNCED"
-                  ? "emerald"
-                  : order.curfoxSyncStatus === "FAILED"
-                    ? "rose"
-                    : "slate"
-              }
-            >
-              {order.curfoxLastStatus || order.curfoxSyncStatus.replace("_", " ")}
-            </Badge>
+            {(() => {
+              const cf = getCurfoxStatusInfo(order);
+              return (
+                <Badge tone={cf.tone}>
+                  <Truck className="w-3 h-3 mr-1" />
+                  {cf.label}
+                </Badge>
+              );
+            })()}
           </div>
           <p className="text-xs text-muted mt-0.5">
             Created {formatDateTime(order.createdAt)} • ERP ID #{order.id}
@@ -415,17 +425,45 @@ export default function OrderDetailPage() {
                   {syncing ? "Syncing..." : "Push to Royal Express"}
                 </button>
                 <button
-                  onClick={handleRefreshTracking}
+                  onClick={() => handleRefreshTracking(false)}
                   disabled={trackingLoading || !order.waybillNo}
                   className="erp-btn-secondary text-xs disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${trackingLoading ? "animate-spin" : ""}`}
                   />
-                  Refresh Tracking
+                  {trackingLoading ? "Syncing Status..." : "Sync Status & Tracking"}
                 </button>
               </div>
             </div>
+
+            {/* Live Royal Express Status Summary Banner */}
+            {(() => {
+              const cf = getCurfoxStatusInfo(order);
+              return (
+                <div className="p-3.5 rounded-xl bg-oat border border-sand flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="text-muted font-semibold">
+                      Live Royal Express Status:
+                    </span>
+                    <Badge tone={cf.tone}>
+                      <Truck className="w-3 h-3 mr-1" />
+                      {cf.label}
+                    </Badge>
+                    {order.waybillNo && (
+                      <span className="font-mono font-semibold text-ink">
+                        WB: {order.waybillNo}
+                      </span>
+                    )}
+                  </div>
+                  {order.curfoxSyncedAt && (
+                    <span className="text-[11px] text-muted">
+                      Synced {formatDateTime(order.curfoxSyncedAt)}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="p-3.5 rounded-xl bg-oat/70 border border-sand flex flex-col sm:flex-row sm:items-end gap-3 text-xs">
               <div className="flex-1">

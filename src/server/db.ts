@@ -1174,6 +1174,8 @@ export async function buildDashboardView(periodDays: number): Promise<DashboardV
       totalSellingPrice: o.totalSellingPrice,
       netProfit: o.netProfit,
       itemCount: o.items.reduce((s, it) => s + it.quantity, 0),
+      curfoxSyncStatus: o.curfoxSyncStatus,
+      curfoxLastStatus: o.curfoxLastStatus ?? null,
     })),
   };
 }

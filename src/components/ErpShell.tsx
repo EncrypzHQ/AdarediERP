@@ -72,14 +72,28 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
   const runAutoSync = useCallback(async () => {
     if (document.visibilityState !== "visible") return;
     try {
-      const res = await fetch("/api/orders/sync-storefront", {
-        method: "POST",
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.importedCount > 0) {
-          window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
-        }
+      const [sfRes, cfRes] = await Promise.all([
+        fetch("/api/orders/sync-storefront", { method: "POST" }).catch(
+          () => null
+        ),
+        fetch("/api/curfox/sync-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force: false }),
+        }).catch(() => null),
+      ]);
+
+      let changed = false;
+      if (sfRes && sfRes.ok) {
+        const json = await sfRes.json().catch(() => null);
+        if (json?.importedCount > 0) changed = true;
+      }
+      if (cfRes && cfRes.ok) {
+        const json = await cfRes.json().catch(() => null);
+        if (json?.updatedCount > 0) changed = true;
+      }
+      if (changed) {
+        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
       }
     } catch {
       // ignore transient network errors during background sync
@@ -113,13 +127,18 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
     if (syncing) return;
     setSyncing(true);
     try {
-      const res = await fetch("/api/orders/sync-storefront", {
-        method: "POST",
-      });
-      if (res.ok) {
-        await fetchHealth();
-        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
-      }
+      await Promise.all([
+        fetch("/api/orders/sync-storefront", { method: "POST" }).catch(
+          () => null
+        ),
+        fetch("/api/curfox/sync-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force: true }),
+        }).catch(() => null),
+      ]);
+      await fetchHealth();
+      window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
     } finally {
       setSyncing(false);
     }

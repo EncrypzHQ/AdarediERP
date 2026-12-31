@@ -87,6 +87,8 @@ export interface ActiveCodOrderOption {
   codValue: number;
   deliveryCharge: number;
   payoutCompleted: boolean;
+  curfoxSyncStatus: "NOT_SYNCED" | "SYNCED" | "FAILED";
+  curfoxLastStatus?: string | null;
 }
 
 export interface FinanceDashboardData {
@@ -756,6 +758,8 @@ export async function buildFinanceDashboard(
       codValue: o.codValue,
       deliveryCharge: o.deliveryCharge,
       payoutCompleted: Boolean(o.payoutCompleted),
+      curfoxSyncStatus: o.curfoxSyncStatus,
+      curfoxLastStatus: o.curfoxLastStatus ?? null,
     }));
 
   return {

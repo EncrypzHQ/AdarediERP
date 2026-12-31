@@ -114,6 +114,8 @@ export interface RecentOrderRow {
   totalSellingPrice: number;
   netProfit: number;
   itemCount: number;
+  curfoxSyncStatus: CurfoxSyncStatus;
+  curfoxLastStatus?: string | null;
 }
 
 export interface DashboardView {

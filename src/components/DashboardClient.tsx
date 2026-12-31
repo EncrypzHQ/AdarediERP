@@ -11,7 +11,9 @@ import {
   PlusCircle,
   ArrowUpRight,
   Layers,
+  Truck,
 } from "lucide-react";
+import { getCurfoxStatusInfo } from "@/lib/curfox-status";
 import { formatDate, formatLKR } from "@/lib/format";
 import { Badge } from "@/components/ui/Badge";
 import type { DashboardView } from "@/server/types";
@@ -27,6 +29,7 @@ export function DashboardClient() {
   const [days, setDays] = useState(30);
   const [data, setData] = useState<DashboardView | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncingCurfox, setSyncingCurfox] = useState(false);
 
   const load = useCallback(async (periodDays: number) => {
     setLoading(true);
@@ -38,6 +41,22 @@ export function DashboardClient() {
       setLoading(false);
     }
   }, []);
+
+  const handleSyncRoyalExpress = async () => {
+    if (syncingCurfox) return;
+    setSyncingCurfox(true);
+    try {
+      await fetch("/api/curfox/sync-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force: true }),
+      });
+      await load(days);
+      window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+    } finally {
+      setSyncingCurfox(false);
+    }
+  };
 
   useEffect(() => {
     load(days);
@@ -97,6 +116,17 @@ export function DashboardClient() {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={handleSyncRoyalExpress}
+            disabled={syncingCurfox}
+            className="erp-btn-secondary text-xs"
+          >
+            <Truck
+              className={`w-3.5 h-3.5 ${syncingCurfox ? "animate-pulse text-sage" : ""}`}
+            />
+            {syncingCurfox ? "Syncing..." : "Sync Royal Express"}
+          </button>
           <Link href="/orders/new" className="erp-btn-primary text-xs">
             <PlusCircle className="w-4 h-4" /> New Order
           </Link>
@@ -396,8 +426,19 @@ export function DashboardClient() {
                   <div className="font-semibold text-ink truncate">
                     {o.customerName}
                   </div>
-                  <div className="text-[11px] text-muted">
-                    {o.district} • {o.itemCount} items
+                  <div className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] text-muted">
+                    <span>
+                      {o.district} • {o.itemCount} items
+                    </span>
+                    {(() => {
+                      const cf = getCurfoxStatusInfo(o);
+                      return (
+                        <Badge tone={cf.tone}>
+                          <Truck className="w-2.5 h-2.5 mr-1" />
+                          {cf.label}
+                        </Badge>
+                      );
+                    })()}
                   </div>
                 </div>
                 <div className="text-right font-mono shrink-0">

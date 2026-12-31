@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { formatDateTime, formatLKR } from "@/lib/format";
+import { getCurfoxStatusInfo } from "@/lib/curfox-status";
 import { getPaymentMethodConfig } from "@/lib/payment";
 import { Badge } from "@/components/ui/Badge";
 import type { CustomerOrder } from "@/server/types";
@@ -22,6 +23,7 @@ export default function OrdersListPage() {
   const [syncFilter, setSyncFilter] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
   const [syncingWebsite, setSyncingWebsite] = useState(false);
+  const [syncingCurfox, setSyncingCurfox] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -71,6 +73,37 @@ export default function OrdersListPage() {
     }
   };
 
+  const handleSyncCurfoxStatuses = async () => {
+    if (syncingCurfox) return;
+    setSyncingCurfox(true);
+    setSyncMessage(null);
+    try {
+      const res = await fetch("/api/curfox/sync-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force: true }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        await load();
+        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+        setSyncMessage(
+          !json.configured
+            ? "Royal Express (Curfox) credentials are not configured in .env.local."
+            : json.checkedCount === 0
+              ? "No orders have a Royal Express Waybill ID assigned yet."
+              : json.updatedCount > 0
+                ? `Synced Royal Express status (${json.updatedCount} updated across ${json.checkedCount} waybill(s)).`
+                : `Royal Express statuses are up to date (${json.checkedCount} waybill(s) checked).`
+        );
+      } else {
+        setSyncMessage(json.error || "Failed to sync Royal Express statuses.");
+      }
+    } finally {
+      setSyncingCurfox(false);
+    }
+  };
+
   const handleDelete = async (order: CustomerOrder) => {
     const label = order.orderNo || order.waybillNo || `#${order.id}`;
     if (
@@ -91,18 +124,13 @@ export default function OrdersListPage() {
     return (
       (o.orderNo || "").toLowerCase().includes(q) ||
       (o.waybillNo || "").toLowerCase().includes(q) ||
+      (o.curfoxLastStatus || "").toLowerCase().includes(q) ||
       o.customerName.toLowerCase().includes(q) ||
       o.primaryPhone.toLowerCase().includes(q) ||
       o.nearestCity.toLowerCase().includes(q) ||
       o.district.toLowerCase().includes(q)
     );
   });
-
-  const curfoxTone = (status: string) => {
-    if (status === "SYNCED") return "emerald" as const;
-    if (status === "FAILED") return "rose" as const;
-    return "slate" as const;
-  };
 
   return (
     <div className="space-y-6">
@@ -114,6 +142,17 @@ export default function OrdersListPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncCurfoxStatuses}
+            disabled={syncingCurfox}
+            className="erp-btn-secondary text-xs"
+          >
+            <Truck
+              className={`w-3.5 h-3.5 ${syncingCurfox ? "animate-pulse text-sage" : ""}`}
+            />
+            {syncingCurfox ? "Syncing Courier..." : "Sync Royal Express"}
+          </button>
           <button
             type="button"
             onClick={handleSyncWebsite}
@@ -252,10 +291,25 @@ export default function OrdersListPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <Badge tone={curfoxTone(o.curfoxSyncStatus)}>
-                        <Truck className="w-3 h-3 mr-1" />
-                        {o.curfoxLastStatus || o.curfoxSyncStatus.replace("_", " ")}
-                      </Badge>
+                      {(() => {
+                        const cf = getCurfoxStatusInfo(o);
+                        return (
+                          <div className="space-y-1">
+                            <Badge tone={cf.tone}>
+                              <Truck className="w-3 h-3 mr-1 shrink-0" />
+                              {cf.label}
+                            </Badge>
+                            {o.waybillNo && (
+                              <div className="text-[11px] font-mono text-muted">
+                                {o.waybillNo}
+                                {o.deliveryCharge > 0
+                                  ? ` • ${formatLKR(o.deliveryCharge)}`
+                                  : ""}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-right font-mono">
                       <div className="font-bold text-ink">
