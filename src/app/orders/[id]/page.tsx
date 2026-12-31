@@ -15,7 +15,11 @@ import {
 import { formatDateTime, formatLKR } from "@/lib/format";
 import { getPaymentMethodConfig } from "@/lib/payment";
 import { Badge } from "@/components/ui/Badge";
-import type { CurfoxTrackingEvent, CustomerOrder } from "@/server/types";
+import type {
+  CatalogDesign,
+  CurfoxTrackingEvent,
+  CustomerOrder,
+} from "@/server/types";
 
 export default function OrderDetailPage() {
   const params = useParams();
@@ -23,6 +27,7 @@ export default function OrderDetailPage() {
   const id = String(params.id || "");
 
   const [order, setOrder] = useState<CustomerOrder | null>(null);
+  const [catalogDesigns, setCatalogDesigns] = useState<CatalogDesign[]>([]);
   const [waybillDraft, setWaybillDraft] = useState("");
   const [savingWaybill, setSavingWaybill] = useState(false);
   const [tracking, setTracking] = useState<CurfoxTrackingEvent[]>([]);
@@ -41,6 +46,12 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     load();
+    fetch("/api/designs")
+      .then((r) => r.json())
+      .then((list) =>
+        setCatalogDesigns(Array.isArray(list) ? (list as CatalogDesign[]) : [])
+      )
+      .catch(() => {});
   }, [load]);
 
   const handleSaveWaybill = async () => {
@@ -244,24 +255,65 @@ export default function OrderDetailPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-sand/60">
-                  {order.items.map((it) => (
-                    <tr key={it.id}>
-                      <td className="px-4 py-3 font-semibold text-ink">
-                        {it.bedsheetType} — {it.bedSize.replace("_", " ")}
-                      </td>
-                      <td className="px-4 py-3 text-muted">{it.beddingDesign}</td>
-                      <td className="px-4 py-3 text-right font-mono">{it.quantity}</td>
-                      <td className="px-4 py-3 text-right font-mono">
-                        {it.pillowcaseQuantity}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold text-ink">
-                        {formatLKR(it.lineSellingPrice)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
-                        {formatLKR(it.lineProfit)}
-                      </td>
-                    </tr>
-                  ))}
+                  {order.items.map((it) => {
+                    const lowerText = it.beddingDesign.trim().toLowerCase();
+                    const matchedDesign = catalogDesigns.find((d) => {
+                      const rawCode = d.designCode.trim().toLowerCase();
+                      const hashCode = rawCode.startsWith("#")
+                        ? rawCode
+                        : `#${rawCode}`;
+                      const fullLabel = d.name?.trim()
+                        ? `${d.name.trim().toLowerCase()} (${hashCode})`
+                        : hashCode;
+                      return (
+                        lowerText === fullLabel ||
+                        lowerText === rawCode ||
+                        lowerText === hashCode ||
+                        lowerText.includes(`(${hashCode})`)
+                      );
+                    });
+                    return (
+                      <tr key={it.id}>
+                        <td className="px-4 py-3 font-semibold text-ink">
+                          {it.bedsheetType} — {it.bedSize.replace("_", " ")}
+                        </td>
+                        <td className="px-4 py-3 text-muted">
+                          <div className="flex items-center gap-2.5">
+                            {matchedDesign && (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={matchedDesign.imageUrl}
+                                alt={matchedDesign.designCode}
+                                className="w-9 h-9 rounded-lg object-cover border border-sand shrink-0"
+                              />
+                            )}
+                            <div>
+                              <div className="text-ink font-medium">
+                                {it.beddingDesign}
+                              </div>
+                              {matchedDesign && (
+                                <div className="text-[10px] text-muted">
+                                  {matchedDesign.collectionName}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono">
+                          {it.quantity}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono">
+                          {it.pillowcaseQuantity}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold text-ink">
+                          {formatLKR(it.lineSellingPrice)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
+                          {formatLKR(it.lineProfit)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

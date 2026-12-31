@@ -102,7 +102,7 @@ function getDataFilePath(): string {
   return path.join(process.cwd(), "data", "adaredi-orders.json");
 }
 
-function getMysqlPool(): Pool {
+export function getMysqlPool(): Pool {
   if (!globalThis.__adarediSysMysqlPool) {
     const uri = getDatabaseUrl();
     if (!uri) throw new Error("DATABASE_URL is not configured.");

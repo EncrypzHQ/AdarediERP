@@ -14,12 +14,14 @@ import {
   Sun,
   Database,
   RefreshCw,
+  Palette,
 } from "lucide-react";
 
 const OPERATIONS_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutGrid },
   { href: "/orders/new", label: "New Order", icon: PlusCircle },
   { href: "/orders", label: "All Orders", icon: FileText },
+  { href: "/designs", label: "Design Collections", icon: Palette },
 ];
 
 const SETTINGS_NAV = [

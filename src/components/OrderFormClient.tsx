@@ -14,6 +14,7 @@ import {
 import type {
   BedSize,
   BedsheetType,
+  CatalogDesign,
   CurfoxCity,
   CustomerOrder,
 } from "@/server/types";
@@ -99,6 +100,8 @@ export function OrderFormClient({
 
   const [citySuggestions, setCitySuggestions] = useState<CurfoxCity[]>([]);
   const [showSuggest, setShowSuggest] = useState(false);
+  const [catalogDesigns, setCatalogDesigns] = useState<CatalogDesign[]>([]);
+  const [activeDesignRow, setActiveDesignRow] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -106,6 +109,12 @@ export function OrderFormClient({
     fetch("/api/orders/pricing")
       .then((r) => r.json())
       .then((data) => setPricing(data))
+      .catch(() => {});
+    fetch("/api/designs")
+      .then((r) => r.json())
+      .then((list) =>
+        setCatalogDesigns(Array.isArray(list) ? (list as CatalogDesign[]) : [])
+      )
       .catch(() => {});
   }, []);
 
@@ -552,19 +561,151 @@ export function OrderFormClient({
                           <option value="SUPER_KING">Super King</option>
                         </select>
                       </div>
-                      <div className="sm:col-span-3">
-                        <label className="font-semibold block mb-1">
-                          Bedding Design *
-                        </label>
-                        <input
-                          required
-                          placeholder="e.g. Royal Mandala"
-                          value={item.beddingDesign}
-                          onChange={(e) =>
-                            updateItem(idx, { beddingDesign: e.target.value })
-                          }
-                          className="erp-input"
-                        />
+                      <div className="sm:col-span-3 relative">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="font-semibold">
+                            Bedding Design *
+                          </label>
+                          <Link
+                            href="/designs"
+                            className="text-[10px] font-semibold text-sage hover:underline"
+                          >
+                            + Collections
+                          </Link>
+                        </div>
+                        {(() => {
+                          const formatDesignValue = (d: CatalogDesign) => {
+                            const code = d.designCode.trim().startsWith("#")
+                              ? d.designCode.trim()
+                              : `#${d.designCode.trim()}`;
+                            return d.name?.trim()
+                              ? `${d.name.trim()} (${code})`
+                              : code;
+                          };
+                          const currentVal = item.beddingDesign
+                            .trim()
+                            .toLowerCase();
+                          const matchedDesign = currentVal
+                            ? catalogDesigns.find((d) => {
+                                const codeRaw = d.designCode
+                                  .trim()
+                                  .toLowerCase();
+                                const codeHash = codeRaw.startsWith("#")
+                                  ? codeRaw
+                                  : `#${codeRaw}`;
+                                return (
+                                  formatDesignValue(d).toLowerCase() ===
+                                    currentVal ||
+                                  codeRaw === currentVal ||
+                                  codeHash === currentVal
+                                );
+                              })
+                            : undefined;
+
+                          const suggestions = catalogDesigns
+                            .filter((d) => {
+                              if (!currentVal) return true;
+                              return (
+                                d.designCode
+                                  .toLowerCase()
+                                  .includes(currentVal) ||
+                                (d.name || "")
+                                  .toLowerCase()
+                                  .includes(currentVal) ||
+                                d.collectionName
+                                  .toLowerCase()
+                                  .includes(currentVal) ||
+                                formatDesignValue(d)
+                                  .toLowerCase()
+                                  .includes(currentVal)
+                              );
+                            })
+                            .slice(0, 8);
+
+                          return (
+                            <>
+                              <div className="flex items-center gap-2">
+                                {matchedDesign && (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={matchedDesign.imageUrl}
+                                    alt={matchedDesign.designCode}
+                                    className="w-8 h-8 rounded-lg object-cover border border-sand shrink-0"
+                                  />
+                                )}
+                                <input
+                                  required
+                                  placeholder="Code or name (e.g. #1070)"
+                                  value={item.beddingDesign}
+                                  onFocus={() => setActiveDesignRow(idx)}
+                                  onBlur={() =>
+                                    setTimeout(() => {
+                                      setActiveDesignRow((cur) =>
+                                        cur === idx ? null : cur
+                                      );
+                                    }, 180)
+                                  }
+                                  onChange={(e) => {
+                                    updateItem(idx, {
+                                      beddingDesign: e.target.value,
+                                    });
+                                    setActiveDesignRow(idx);
+                                  }}
+                                  className="erp-input"
+                                />
+                              </div>
+
+                              {activeDesignRow === idx &&
+                                suggestions.length > 0 && (
+                                  <div className="absolute z-20 left-0 right-0 mt-1 bg-cream border border-sand rounded-xl shadow-soft max-h-56 overflow-y-auto divide-y divide-sand/50">
+                                    {suggestions.map((d) => {
+                                      const codeBadge = d.designCode
+                                        .trim()
+                                        .startsWith("#")
+                                        ? d.designCode.trim()
+                                        : `#${d.designCode.trim()}`;
+                                      return (
+                                        <button
+                                          type="button"
+                                          key={d.id}
+                                          onMouseDown={() => {
+                                            updateItem(idx, {
+                                              beddingDesign:
+                                                formatDesignValue(d),
+                                            });
+                                            setActiveDesignRow(null);
+                                          }}
+                                          className="w-full text-left p-2 hover:bg-oat flex items-center gap-2.5 transition"
+                                        >
+                                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                                          <img
+                                            src={d.imageUrl}
+                                            alt={d.name || d.designCode}
+                                            className="w-9 h-9 rounded-lg object-cover border border-sand shrink-0"
+                                          />
+                                          <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-1.5">
+                                              <span className="font-mono font-bold text-sage text-xs">
+                                                {codeBadge}
+                                              </span>
+                                              {d.name && (
+                                                <span className="font-semibold text-ink truncate text-xs">
+                                                  {d.name}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div className="text-[10px] text-muted truncate">
+                                              {d.collectionName}
+                                            </div>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                            </>
+                          );
+                        })()}
                       </div>
                       <div className="sm:col-span-1">
                         <label className="font-semibold block mb-1">Qty</label>

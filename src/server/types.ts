@@ -151,3 +151,23 @@ export interface AdarediStoreData {
   orders: CustomerOrder[];
   pricingRules: PricingRule[];
 }
+
+export interface DesignCollection {
+  id: number;
+  slug: string;
+  name: string;
+  description?: string | null;
+  designCount?: number;
+  createdAt: string;
+}
+
+export interface CatalogDesign {
+  id: number;
+  designCode: string;
+  name?: string | null;
+  collectionId: number;
+  collectionName: string;
+  collectionSlug: string;
+  imageUrl: string;
+  createdAt: string;
+}
