@@ -79,7 +79,13 @@ export async function POST(req: NextRequest) {
           };
         });
 
-        const totals = calculateOrderTotals(items, d.discount, d.deliveryCharge);
+        const paymentMethod = d.paymentMethod ?? "cod";
+        const totals = calculateOrderTotals(
+          items,
+          d.discount,
+          d.deliveryCharge,
+          paymentMethod
+        );
         const createdAt =
           d.createdAt && !Number.isNaN(new Date(d.createdAt).getTime())
             ? new Date(d.createdAt).toISOString()
@@ -107,6 +113,8 @@ export async function POST(req: NextRequest) {
           deliveryCharge: d.deliveryCharge,
           codValue: d.codValue,
           discount: d.discount,
+          paymentMethod,
+          paymentGatewayFee: totals.paymentGatewayFee,
           totalSellingPrice: totals.totalSellingPrice,
           grossProfit: totals.grossProfit,
           netProfit: totals.netProfit,

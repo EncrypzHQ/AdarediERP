@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
+import { normalizePaymentMethod } from "@/lib/payment";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
 import { createAdarediSeedData } from "@/server/seed";
 import type {
@@ -140,6 +141,8 @@ async function ensureMysqlInit(): Promise<Pool> {
           delivery_charge DECIMAL(12,2) DEFAULT 0 NOT NULL,
           cod_value DECIMAL(12,2) DEFAULT 0 NOT NULL,
           discount DECIMAL(12,2) DEFAULT 0 NOT NULL,
+          payment_method VARCHAR(30) DEFAULT 'cod' NOT NULL,
+          payment_gateway_fee DECIMAL(12,2) DEFAULT 0 NOT NULL,
           total_selling_price DECIMAL(12,2) DEFAULT 0 NOT NULL,
           gross_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
           net_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
@@ -292,6 +295,24 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (waybillCol.length > 0 && String(waybillCol[0].Null).toUpperCase() === "NO") {
     await pool.query(
       "ALTER TABLE orders MODIFY COLUMN waybill_no VARCHAR(50) NULL"
+    );
+  }
+
+  const [paymentMethodCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'payment_method'"
+  );
+  if (paymentMethodCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN payment_method VARCHAR(30) NOT NULL DEFAULT 'cod' AFTER discount"
+    );
+  }
+
+  const [paymentFeeCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'payment_gateway_fee'"
+  );
+  if (paymentFeeCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN payment_gateway_fee DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER payment_method"
     );
   }
 
@@ -541,19 +562,15 @@ export async function syncStorefrontOrders(options?: {
 
         const discount = Math.max(0, Number(ao.discount_amount) || 0);
         const deliveryCharge = Math.max(0, Number(ao.shipping_fee) || 0);
+        const paymentMethod = normalizePaymentMethod(ao.payment_method);
         const totals = calculateOrderTotals(
           mappedItems,
           discount,
-          deliveryCharge
+          deliveryCharge,
+          paymentMethod
         );
 
-        const paymentMethod = String(ao.payment_method || "cod")
-          .trim()
-          .toLowerCase();
-        const isCod =
-          paymentMethod === "cod" ||
-          paymentMethod === "cash_on_delivery" ||
-          paymentMethod === "cash";
+        const isCod = paymentMethod === "cod";
         const rawTotal = Number(ao.total);
         const codValue = isCod
           ? rawTotal > 0
@@ -598,9 +615,10 @@ export async function syncStorefrontOrders(options?: {
           `INSERT INTO orders (
              id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
              address, nearest_city, district, weight, delivery_charge, cod_value, discount,
+             payment_method, payment_gateway_fee,
              total_selling_price, gross_profit, net_profit, curfox_sync_status,
              curfox_sync_message, curfox_synced_at, curfox_last_status
-           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
+           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
           [
             erpOrderId,
             orderNo,
@@ -613,6 +631,8 @@ export async function syncStorefrontOrders(options?: {
             deliveryCharge,
             codValue,
             discount,
+            paymentMethod,
+            totals.paymentGatewayFee,
             totals.totalSellingPrice,
             totals.grossProfit,
             totals.netProfit,
@@ -734,6 +754,8 @@ export async function readStore(): Promise<AdarediStoreData> {
         deliveryCharge: Number(r.delivery_charge),
         codValue: Number(r.cod_value),
         discount: Number(r.discount),
+        paymentMethod: normalizePaymentMethod(r.payment_method),
+        paymentGatewayFee: Number(r.payment_gateway_fee ?? 0),
         totalSellingPrice: Number(r.total_selling_price),
         grossProfit: Number(r.gross_profit),
         netProfit: Number(r.net_profit),
@@ -820,9 +842,10 @@ export async function mutateStore<T>(
             `INSERT INTO orders (
                id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
                address, nearest_city, district, weight, delivery_charge, cod_value, discount,
+               payment_method, payment_gateway_fee,
                total_selling_price, gross_profit, net_profit, curfox_sync_status,
                curfox_sync_message, curfox_synced_at, curfox_last_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                order_no = VALUES(order_no), created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
                customer_name = VALUES(customer_name), primary_phone = VALUES(primary_phone),
@@ -830,6 +853,7 @@ export async function mutateStore<T>(
                nearest_city = VALUES(nearest_city), district = VALUES(district),
                weight = VALUES(weight), delivery_charge = VALUES(delivery_charge),
                cod_value = VALUES(cod_value), discount = VALUES(discount),
+               payment_method = VALUES(payment_method), payment_gateway_fee = VALUES(payment_gateway_fee),
                total_selling_price = VALUES(total_selling_price), gross_profit = VALUES(gross_profit),
                net_profit = VALUES(net_profit), curfox_sync_status = VALUES(curfox_sync_status),
                curfox_sync_message = VALUES(curfox_sync_message), curfox_synced_at = VALUES(curfox_synced_at),
@@ -849,6 +873,8 @@ export async function mutateStore<T>(
               o.deliveryCharge,
               o.codValue,
               o.discount,
+              normalizePaymentMethod(o.paymentMethod),
+              o.paymentGatewayFee ?? 0,
               o.totalSellingPrice,
               o.grossProfit,
               o.netProfit,

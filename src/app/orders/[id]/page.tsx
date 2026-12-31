@@ -13,6 +13,7 @@ import {
   Phone,
 } from "lucide-react";
 import { formatDateTime, formatLKR } from "@/lib/format";
+import { getPaymentMethodConfig } from "@/lib/payment";
 import { Badge } from "@/components/ui/Badge";
 import type { CurfoxTrackingEvent, CustomerOrder } from "@/server/types";
 
@@ -375,6 +376,12 @@ export default function OrderDetailPage() {
               </span>
             </div>
             <div className="flex justify-between">
+              <span className="text-muted">Payment Method</span>
+              <span className="font-semibold text-ink">
+                {getPaymentMethodConfig(order.paymentMethod).shortLabel}
+              </span>
+            </div>
+            <div className="flex justify-between">
               <span className="text-muted">COD Value</span>
               <span className="font-mono font-bold text-ink">
                 {formatLKR(order.codValue)}
@@ -396,6 +403,14 @@ export default function OrderDetailPage() {
               <span className="text-muted">Delivery Deduction (&gt; 400)</span>
               <span className="font-mono text-terracotta">
                 -{formatLKR(Math.max(0, order.deliveryCharge - 400))}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted">
+                Payment Fee ({getPaymentMethodConfig(order.paymentMethod).feePercentLabel})
+              </span>
+              <span className="font-mono text-terracotta">
+                -{formatLKR(order.paymentGatewayFee ?? 0)}
               </span>
             </div>
             <div className="flex justify-between items-center pt-3 border-t border-sand">

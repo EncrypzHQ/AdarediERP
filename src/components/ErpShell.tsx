@@ -65,18 +65,45 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const runAutoSync = useCallback(async () => {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const res = await fetch("/api/orders/sync-storefront", {
+        method: "POST",
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.importedCount > 0) {
+          window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+        }
+      }
+    } catch {
+      // ignore transient network errors during background sync
+    }
+  }, []);
+
   useEffect(() => {
     fetchHealth();
-    const timer = window.setInterval(fetchHealth, 30_000);
+    runAutoSync();
+    const timer = window.setInterval(() => {
+      runAutoSync();
+      fetchHealth();
+    }, 20_000);
+    const onFocus = () => {
+      runAutoSync();
+      fetchHealth();
+    };
     const onSynced = () => {
       fetchHealth();
     };
+    window.addEventListener("focus", onFocus);
     window.addEventListener("adaredi:orders-synced", onSynced);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener("adaredi:orders-synced", onSynced);
     };
-  }, [fetchHealth, pathname]);
+  }, [fetchHealth, runAutoSync, pathname]);
 
   const handleSyncStorefront = async () => {
     if (syncing) return;

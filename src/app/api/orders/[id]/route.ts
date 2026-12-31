@@ -89,7 +89,13 @@ export async function PUT(
         };
       });
 
-      const totals = calculateOrderTotals(items, d.discount, d.deliveryCharge);
+      const paymentMethod = d.paymentMethod ?? ord.paymentMethod ?? "cod";
+      const totals = calculateOrderTotals(
+        items,
+        d.discount,
+        d.deliveryCharge,
+        paymentMethod
+      );
       if (orderNo !== undefined) {
         ord.orderNo =
           orderNo ||
@@ -117,6 +123,8 @@ export async function PUT(
       ord.deliveryCharge = d.deliveryCharge;
       ord.codValue = d.codValue;
       ord.discount = d.discount;
+      ord.paymentMethod = paymentMethod;
+      ord.paymentGatewayFee = totals.paymentGatewayFee;
       ord.items = items;
       ord.totalSellingPrice = totals.totalSellingPrice;
       ord.grossProfit = totals.grossProfit;

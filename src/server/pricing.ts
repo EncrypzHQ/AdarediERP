@@ -1,3 +1,7 @@
+import {
+  calculatePaymentGatewayFee,
+  type PaymentMethod,
+} from "@/lib/payment";
 import type {
   BedSize,
   BedsheetType,
@@ -166,18 +170,33 @@ export function buildPricingMaps(rules: PricingRule[]) {
 export function calculateOrderTotals(
   items: Pick<OrderItem, "lineSellingPrice" | "lineProfit">[],
   discount: number,
-  deliveryCharge: number
-): { totalSellingPrice: number; grossProfit: number; netProfit: number } {
+  deliveryCharge: number,
+  paymentMethod: PaymentMethod = "cod"
+): {
+  totalSellingPrice: number;
+  grossProfit: number;
+  paymentGatewayFee: number;
+  netProfit: number;
+} {
   const totalSellingPrice = items.reduce((s, it) => s + it.lineSellingPrice, 0);
   const grossProfit = items.reduce((s, it) => s + it.lineProfit, 0);
   const safeDiscount = Math.max(0, discount || 0);
   const safeDelivery = Math.max(0, deliveryCharge || 0);
   const deliveryDeduction = Math.max(0, safeDelivery - DELIVERY_CHARGE_FREE_LIMIT);
-  const netProfit = Math.max(0, grossProfit - safeDiscount - deliveryDeduction);
+  const orderTotalAmount = Math.max(0, totalSellingPrice - safeDiscount + safeDelivery);
+  const paymentGatewayFee = calculatePaymentGatewayFee(
+    orderTotalAmount,
+    paymentMethod
+  );
+  const netProfit = Math.max(
+    0,
+    grossProfit - safeDiscount - deliveryDeduction - paymentGatewayFee
+  );
 
   return {
     totalSellingPrice: Math.round(totalSellingPrice * 100) / 100,
     grossProfit: Math.round(grossProfit * 100) / 100,
+    paymentGatewayFee: Math.round(paymentGatewayFee * 100) / 100,
     netProfit: Math.round(netProfit * 100) / 100,
   };
 }

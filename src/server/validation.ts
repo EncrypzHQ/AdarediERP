@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PAYMENT_METHOD_VALUES } from "@/lib/payment";
 
 export const orderItemSchema = z.object({
   bedsheetType: z.enum(["FLAT", "FITTED"]),
@@ -25,6 +26,7 @@ export const orderRequestSchema = z
     deliveryCharge: z.coerce.number().min(0).default(0),
     codValue: z.coerce.number().min(0).default(0),
     discount: z.coerce.number().min(0).default(0),
+    paymentMethod: z.enum(PAYMENT_METHOD_VALUES).optional().default("cod"),
     pushToCurfox: z.boolean().optional().default(false),
     items: z
       .array(orderItemSchema)

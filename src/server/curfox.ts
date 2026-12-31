@@ -259,7 +259,13 @@ export async function syncOrderToCurfox(orderId: number): Promise<CustomerOrder>
         : "Synced to Royal Express";
       if (charge !== null) {
         ord.deliveryCharge = charge;
-        const totals = calculateOrderTotals(ord.items, ord.discount, charge);
+        const totals = calculateOrderTotals(
+          ord.items,
+          ord.discount,
+          charge,
+          ord.paymentMethod
+        );
+        ord.paymentGatewayFee = totals.paymentGatewayFee;
         ord.netProfit = totals.netProfit;
         msg += ` | Delivery charge from Royal Express: LKR ${charge}`;
       }
@@ -321,7 +327,13 @@ export async function fetchOrderTracking(
     }
     if (charge !== null) {
       target.deliveryCharge = charge;
-      const totals = calculateOrderTotals(target.items, target.discount, charge);
+      const totals = calculateOrderTotals(
+        target.items,
+        target.discount,
+        charge,
+        target.paymentMethod
+      );
+      target.paymentGatewayFee = totals.paymentGatewayFee;
       target.netProfit = totals.netProfit;
     }
   });

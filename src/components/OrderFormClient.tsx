@@ -5,6 +5,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus, Trash2, ArrowLeft, Truck, Calculator } from "lucide-react";
 import { formatLKR, SRI_LANKA_DISTRICTS } from "@/lib/format";
+import {
+  calculatePaymentGatewayFee,
+  getPaymentMethodConfig,
+  PAYMENT_METHODS,
+  type PaymentMethod,
+} from "@/lib/payment";
 import type {
   BedSize,
   BedsheetType,
@@ -65,6 +71,9 @@ export function OrderFormClient({
   );
   const [codValue, setCodValue] = useState(
     existingOrder ? String(existingOrder.codValue) : ""
+  );
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    existingOrder?.paymentMethod ?? "cod"
   );
   const [pushToCurfox, setPushToCurfox] = useState(false);
 
@@ -138,18 +147,31 @@ export function OrderFormClient({
     const disc = Math.max(0, Number(discount) || 0);
     const deliv = Math.max(0, Number(deliveryCharge) || 0);
     const delivDeduction = Math.max(0, deliv - DELIVERY_FREE_LIMIT);
-    const netProfit = Math.max(0, grossProfit - disc - delivDeduction);
-    const suggestedCod = Math.max(0, totalSelling - disc + deliv);
+    const orderTotalAmount = Math.max(0, totalSelling - disc + deliv);
+    const paymentCfg = getPaymentMethodConfig(paymentMethod);
+    const paymentGatewayFee = calculatePaymentGatewayFee(
+      orderTotalAmount,
+      paymentMethod
+    );
+    const netProfit = Math.max(
+      0,
+      Math.round((grossProfit - disc - delivDeduction - paymentGatewayFee) * 100) /
+        100
+    );
+    const suggestedCod = paymentCfg.isPrepaid ? 0 : orderTotalAmount;
 
     return {
       lineDetails,
       totalSelling,
       grossProfit,
       delivDeduction,
+      orderTotalAmount,
+      paymentCfg,
+      paymentGatewayFee,
       netProfit,
       suggestedCod,
     };
-  }, [items, pricing, discount, deliveryCharge]);
+  }, [items, pricing, discount, deliveryCharge, paymentMethod]);
 
   const updateItem = (idx: number, patch: Partial<FormLineItem>) => {
     setItems((prev) =>
@@ -192,6 +214,7 @@ export function OrderFormClient({
         weight: weight ? Number(weight) : null,
         deliveryCharge: Number(deliveryCharge) || 0,
         discount: Number(discount) || 0,
+        paymentMethod,
         codValue: codValue !== "" ? Number(codValue) : computed.suggestedCod,
         pushToCurfox: !isEdit && pushToCurfox,
         items: items.map((it) => ({
@@ -407,6 +430,31 @@ export function OrderFormClient({
                 />
               </div>
               <div>
+                <label className="font-semibold block mb-1">
+                  Payment Method *
+                </label>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => {
+                    const next = e.target.value as PaymentMethod;
+                    setPaymentMethod(next);
+                    const cfg = getPaymentMethodConfig(next);
+                    if (cfg.isPrepaid) {
+                      setCodValue("0");
+                    } else if (codValue === "0") {
+                      setCodValue("");
+                    }
+                  }}
+                  className="erp-input"
+                >
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-semibold">COD Value (LKR)</label>
                   <button
@@ -616,6 +664,16 @@ export function OrderFormClient({
                   -{formatLKR(computed.delivDeduction)}
                 </span>
               </div>
+              <div className="flex justify-between">
+                <span className="text-muted">
+                  {computed.paymentCfg.shortLabel} Fee (
+                  {computed.paymentCfg.feePercentLabel} of{" "}
+                  {formatLKR(computed.orderTotalAmount)})
+                </span>
+                <span className="font-mono text-terracotta">
+                  -{formatLKR(computed.paymentGatewayFee)}
+                </span>
+              </div>
               <div className="pt-3 border-t border-sand flex justify-between items-center">
                 <span className="text-sm font-bold text-ink">Net Profit</span>
                 <span className="text-xl font-mono font-bold text-emerald-700">
@@ -624,7 +682,7 @@ export function OrderFormClient({
               </div>
             </div>
             <p className="text-[11px] text-muted pt-2 border-t border-sand/60">
-              Formula: Net Profit = Gross Profit − Discount − max(0, Delivery Charge − 400)
+              Formula: Net Profit = Gross Profit − Discount − max(0, Delivery − 400) − Payment Gateway Fee
             </p>
           </div>
         </div>

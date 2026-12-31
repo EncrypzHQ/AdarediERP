@@ -1,3 +1,6 @@
+import type { PaymentMethod } from "@/lib/payment";
+
+export type { PaymentMethod };
 export type BedsheetType = "FLAT" | "FITTED";
 
 export type BedSize = "SINGLE" | "DOUBLE" | "QUEEN" | "KING" | "SUPER_KING";
@@ -33,6 +36,8 @@ export interface CustomerOrder {
   deliveryCharge: number;
   codValue: number;
   discount: number;
+  paymentMethod: PaymentMethod;
+  paymentGatewayFee: number;
   totalSellingPrice: number;
   grossProfit: number;
   netProfit: number;

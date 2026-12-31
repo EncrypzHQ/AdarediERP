@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { formatDateTime, formatLKR } from "@/lib/format";
+import { getPaymentMethodConfig } from "@/lib/payment";
 import { Badge } from "@/components/ui/Badge";
 import type { CustomerOrder } from "@/server/types";
 
@@ -256,7 +257,8 @@ export default function OrdersListPage() {
                         {formatLKR(o.totalSellingPrice)}
                       </div>
                       <div className="text-[11px] text-muted">
-                        COD: {formatLKR(o.codValue)}
+                        {getPaymentMethodConfig(o.paymentMethod).shortLabel} • COD:{" "}
+                        {formatLKR(o.codValue)}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
