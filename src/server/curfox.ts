@@ -263,7 +263,8 @@ export async function syncOrderToCurfox(orderId: number): Promise<CustomerOrder>
           ord.items,
           ord.discount,
           charge,
-          ord.paymentMethod
+          ord.paymentMethod,
+          ord.orderStatus
         );
         ord.paymentGatewayFee = totals.paymentGatewayFee;
         ord.netProfit = totals.netProfit;
@@ -324,18 +325,25 @@ export async function fetchOrderTracking(
     if (!target) return;
     if (events.length > 0) {
       target.curfoxLastStatus = events[0].statusName;
+      if (/return|rto/i.test(events[0].statusName)) {
+        target.orderStatus = "RETURNED";
+      } else if (/cancel/i.test(events[0].statusName)) {
+        target.orderStatus = "CANCELLED";
+      }
     }
     if (charge !== null) {
       target.deliveryCharge = charge;
-      const totals = calculateOrderTotals(
-        target.items,
-        target.discount,
-        charge,
-        target.paymentMethod
-      );
-      target.paymentGatewayFee = totals.paymentGatewayFee;
-      target.netProfit = totals.netProfit;
     }
+    const totals = calculateOrderTotals(
+      target.items,
+      target.discount,
+      target.deliveryCharge,
+      target.paymentMethod,
+      target.orderStatus
+    );
+    target.grossProfit = totals.grossProfit;
+    target.paymentGatewayFee = totals.paymentGatewayFee;
+    target.netProfit = totals.netProfit;
   });
 
   return events;

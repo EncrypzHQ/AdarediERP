@@ -6,6 +6,7 @@ import type {
   BedSize,
   BedsheetType,
   OrderItem,
+  OrderStatus,
   PricingRule,
 } from "@/server/types";
 
@@ -171,7 +172,8 @@ export function calculateOrderTotals(
   items: Pick<OrderItem, "lineSellingPrice" | "lineProfit">[],
   discount: number,
   deliveryCharge: number,
-  paymentMethod: PaymentMethod = "cod"
+  paymentMethod: PaymentMethod = "cod",
+  orderStatus: OrderStatus = "ACTIVE"
 ): {
   totalSellingPrice: number;
   grossProfit: number;
@@ -182,6 +184,18 @@ export function calculateOrderTotals(
   const grossProfit = items.reduce((s, it) => s + it.lineProfit, 0);
   const safeDiscount = Math.max(0, discount || 0);
   const safeDelivery = Math.max(0, deliveryCharge || 0);
+
+  // Returned or Cancelled order: no product revenue/profit; we lose the courier charge from profit
+  if (orderStatus === "RETURNED" || orderStatus === "CANCELLED") {
+    const courierLoss = paymentMethod === "cod" || safeDelivery > 0 ? safeDelivery : 0;
+    return {
+      totalSellingPrice: Math.round(totalSellingPrice * 100) / 100,
+      grossProfit: 0,
+      paymentGatewayFee: 0,
+      netProfit: courierLoss > 0 ? -Math.round(courierLoss * 100) / 100 : 0,
+    };
+  }
+
   const deliveryDeduction = Math.max(0, safeDelivery - DELIVERY_CHARGE_FREE_LIMIT);
   const orderTotalAmount = Math.max(0, totalSellingPrice - safeDiscount + safeDelivery);
   const paymentGatewayFee = calculatePaymentGatewayFee(

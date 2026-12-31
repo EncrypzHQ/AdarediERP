@@ -80,11 +80,13 @@ export async function POST(req: NextRequest) {
         });
 
         const paymentMethod = d.paymentMethod ?? "cod";
+        const orderStatus = d.orderStatus ?? "ACTIVE";
         const totals = calculateOrderTotals(
           items,
           d.discount,
           d.deliveryCharge,
-          paymentMethod
+          paymentMethod,
+          orderStatus
         );
         const createdAt =
           d.createdAt && !Number.isNaN(new Date(d.createdAt).getTime())
@@ -115,6 +117,7 @@ export async function POST(req: NextRequest) {
           discount: d.discount,
           paymentMethod,
           paymentGatewayFee: totals.paymentGatewayFee,
+          orderStatus,
           totalSellingPrice: totals.totalSellingPrice,
           grossProfit: totals.grossProfit,
           netProfit: totals.netProfit,

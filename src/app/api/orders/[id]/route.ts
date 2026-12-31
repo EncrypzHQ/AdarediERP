@@ -3,7 +3,7 @@ import { mutateStore, readStore } from "@/server/db";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
 import { generateManualOrderNumber } from "@/server/order-number";
 import { orderRequestSchema } from "@/server/validation";
-import type { BedSize, BedsheetType, OrderItem } from "@/server/types";
+import type { BedSize, BedsheetType, OrderItem, OrderStatus } from "@/server/types";
 
 export async function GET(
   _req: NextRequest,
@@ -90,11 +90,13 @@ export async function PUT(
       });
 
       const paymentMethod = d.paymentMethod ?? ord.paymentMethod ?? "cod";
+      const orderStatus = d.orderStatus ?? ord.orderStatus ?? "ACTIVE";
       const totals = calculateOrderTotals(
         items,
         d.discount,
         d.deliveryCharge,
-        paymentMethod
+        paymentMethod,
+        orderStatus
       );
       if (orderNo !== undefined) {
         ord.orderNo =
@@ -125,6 +127,7 @@ export async function PUT(
       ord.discount = d.discount;
       ord.paymentMethod = paymentMethod;
       ord.paymentGatewayFee = totals.paymentGatewayFee;
+      ord.orderStatus = orderStatus;
       ord.items = items;
       ord.totalSellingPrice = totals.totalSellingPrice;
       ord.grossProfit = totals.grossProfit;
@@ -169,6 +172,7 @@ export async function PATCH(
     const body = (await req.json()) as {
       waybillNo?: string;
       orderNo?: string | null;
+      orderStatus?: OrderStatus;
     };
     const nextWaybill =
       body.waybillNo !== undefined ? String(body.waybillNo).trim() : undefined;
@@ -177,6 +181,11 @@ export async function PATCH(
         ? body.orderNo
           ? String(body.orderNo).trim()
           : null
+        : undefined;
+    const nextOrderStatus: OrderStatus | undefined =
+      body.orderStatus &&
+      ["ACTIVE", "RETURNED", "CANCELLED"].includes(body.orderStatus)
+        ? body.orderStatus
         : undefined;
 
     const updated = await mutateStore((store) => {
@@ -205,6 +214,19 @@ export async function PATCH(
       }
       if (nextOrderNo !== undefined) {
         ord.orderNo = nextOrderNo;
+      }
+      if (nextOrderStatus !== undefined) {
+        ord.orderStatus = nextOrderStatus;
+        const totals = calculateOrderTotals(
+          ord.items,
+          ord.discount,
+          ord.deliveryCharge,
+          ord.paymentMethod,
+          nextOrderStatus
+        );
+        ord.grossProfit = totals.grossProfit;
+        ord.paymentGatewayFee = totals.paymentGatewayFee;
+        ord.netProfit = totals.netProfit;
       }
       return ord;
     });

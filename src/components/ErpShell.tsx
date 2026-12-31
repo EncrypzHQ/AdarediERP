@@ -8,6 +8,7 @@ import {
   PlusCircle,
   FileText,
   DollarSign,
+  Landmark,
   Menu,
   X,
   Moon,
@@ -22,6 +23,7 @@ const OPERATIONS_NAV = [
   { href: "/orders/new", label: "New Order", icon: PlusCircle },
   { href: "/orders", label: "All Orders", icon: FileText },
   { href: "/designs", label: "Design Collections", icon: Palette },
+  { href: "/finance", label: "Finance", icon: Landmark },
 ];
 
 const SETTINGS_NAV = [

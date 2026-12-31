@@ -7,6 +7,8 @@ export type BedSize = "SINGLE" | "DOUBLE" | "QUEEN" | "KING" | "SUPER_KING";
 
 export type CurfoxSyncStatus = "NOT_SYNCED" | "SYNCED" | "FAILED";
 
+export type OrderStatus = "ACTIVE" | "RETURNED" | "CANCELLED";
+
 export interface OrderItem {
   id: number;
   orderId: number;
@@ -38,6 +40,7 @@ export interface CustomerOrder {
   discount: number;
   paymentMethod: PaymentMethod;
   paymentGatewayFee: number;
+  orderStatus: OrderStatus;
   totalSellingPrice: number;
   grossProfit: number;
   netProfit: number;

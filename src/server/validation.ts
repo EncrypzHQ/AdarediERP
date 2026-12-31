@@ -27,6 +27,10 @@ export const orderRequestSchema = z
     codValue: z.coerce.number().min(0).default(0),
     discount: z.coerce.number().min(0).default(0),
     paymentMethod: z.enum(PAYMENT_METHOD_VALUES).optional().default("cod"),
+    orderStatus: z
+      .enum(["ACTIVE", "RETURNED", "CANCELLED"])
+      .optional()
+      .default("ACTIVE"),
     pushToCurfox: z.boolean().optional().default(false),
     items: z
       .array(orderItemSchema)

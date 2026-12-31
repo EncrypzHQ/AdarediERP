@@ -23,6 +23,7 @@ import type {
   CatalogDesign,
   CurfoxTrackingEvent,
   CustomerOrder,
+  OrderStatus,
 } from "@/server/types";
 
 export default function OrderDetailPage() {
@@ -146,6 +147,18 @@ export default function OrderDetailPage() {
     }
   };
 
+  const handleStatusChange = async (nextStatus: OrderStatus) => {
+    if (!order) return;
+    const res = await fetch(`/api/orders/${order.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderStatus: nextStatus }),
+    });
+    if (res.ok) {
+      setOrder(await res.json());
+    }
+  };
+
   const handleDelete = async () => {
     if (!order) return;
     const label = order.orderNo || order.waybillNo || `#${order.id}`;
@@ -195,7 +208,17 @@ export default function OrderDetailPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={order.orderStatus || "ACTIVE"}
+            onChange={(e) => handleStatusChange(e.target.value as OrderStatus)}
+            className="erp-input py-1.5 text-xs w-40 font-semibold"
+            title="Order Status"
+          >
+            <option value="ACTIVE">Status: Active</option>
+            <option value="RETURNED">Returned (RTO)</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
           <Link
             href={`/orders/${order.id}/edit`}
             className="erp-btn-secondary text-xs"
@@ -467,9 +490,21 @@ export default function OrderDetailPage() {
                 -{formatLKR(order.paymentGatewayFee ?? 0)}
               </span>
             </div>
+            {(order.orderStatus === "RETURNED" ||
+              order.orderStatus === "CANCELLED") && (
+              <div className="p-3 rounded-xl bg-terracotta-light border border-rose-500/30 text-terracotta text-xs font-medium">
+                {order.orderStatus === "RETURNED" ? "Returned" : "Cancelled"} order
+                — Courier charge ({formatLKR(order.deliveryCharge)}) deducted as
+                loss from profit.
+              </div>
+            )}
             <div className="flex justify-between items-center pt-3 border-t border-sand">
               <span className="text-sm font-bold text-ink">Net Profit</span>
-              <span className="text-xl font-mono font-bold text-emerald-700">
+              <span
+                className={`text-xl font-mono font-bold ${
+                  order.netProfit < 0 ? "text-terracotta" : "text-emerald-700"
+                }`}
+              >
                 {formatLKR(order.netProfit)}
               </span>
             </div>

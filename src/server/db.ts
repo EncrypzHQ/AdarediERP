@@ -15,6 +15,7 @@ import type {
   DesignMetric,
   LabelMetric,
   OrderItem,
+  OrderStatus,
   PricingRule,
   ProductTypeMetric,
 } from "@/server/types";
@@ -143,6 +144,7 @@ async function ensureMysqlInit(): Promise<Pool> {
           discount DECIMAL(12,2) DEFAULT 0 NOT NULL,
           payment_method VARCHAR(30) DEFAULT 'cod' NOT NULL,
           payment_gateway_fee DECIMAL(12,2) DEFAULT 0 NOT NULL,
+          order_status VARCHAR(20) DEFAULT 'ACTIVE' NOT NULL,
           total_selling_price DECIMAL(12,2) DEFAULT 0 NOT NULL,
           gross_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
           net_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
@@ -313,6 +315,15 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (paymentFeeCol.length === 0) {
     await pool.query(
       "ALTER TABLE orders ADD COLUMN payment_gateway_fee DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER payment_method"
+    );
+  }
+
+  const [orderStatusCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'order_status'"
+  );
+  if (orderStatusCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN order_status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' AFTER payment_gateway_fee"
     );
   }
 
@@ -563,11 +574,19 @@ export async function syncStorefrontOrders(options?: {
         const discount = Math.max(0, Number(ao.discount_amount) || 0);
         const deliveryCharge = Math.max(0, Number(ao.shipping_fee) || 0);
         const paymentMethod = normalizePaymentMethod(ao.payment_method);
+        const rawSfStatus = String(ao.status || "pending").trim().toLowerCase();
+        const orderStatus: OrderStatus =
+          rawSfStatus === "cancelled" || rawSfStatus === "failed"
+            ? "CANCELLED"
+            : rawSfStatus === "returned"
+              ? "RETURNED"
+              : "ACTIVE";
         const totals = calculateOrderTotals(
           mappedItems,
           discount,
           deliveryCharge,
-          paymentMethod
+          paymentMethod,
+          orderStatus
         );
 
         const isCod = paymentMethod === "cod";
@@ -615,10 +634,10 @@ export async function syncStorefrontOrders(options?: {
           `INSERT INTO orders (
              id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
              address, nearest_city, district, weight, delivery_charge, cod_value, discount,
-             payment_method, payment_gateway_fee,
+             payment_method, payment_gateway_fee, order_status,
              total_selling_price, gross_profit, net_profit, curfox_sync_status,
              curfox_sync_message, curfox_synced_at, curfox_last_status
-           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
+           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
           [
             erpOrderId,
             orderNo,
@@ -633,6 +652,7 @@ export async function syncStorefrontOrders(options?: {
             discount,
             paymentMethod,
             totals.paymentGatewayFee,
+            orderStatus,
             totals.totalSellingPrice,
             totals.grossProfit,
             totals.netProfit,
@@ -756,6 +776,13 @@ export async function readStore(): Promise<AdarediStoreData> {
         discount: Number(r.discount),
         paymentMethod: normalizePaymentMethod(r.payment_method),
         paymentGatewayFee: Number(r.payment_gateway_fee ?? 0),
+        orderStatus: (
+          ["ACTIVE", "RETURNED", "CANCELLED"].includes(
+            String(r.order_status || "ACTIVE").toUpperCase()
+          )
+            ? String(r.order_status || "ACTIVE").toUpperCase()
+            : "ACTIVE"
+        ) as OrderStatus,
         totalSellingPrice: Number(r.total_selling_price),
         grossProfit: Number(r.gross_profit),
         netProfit: Number(r.net_profit),
@@ -842,10 +869,10 @@ export async function mutateStore<T>(
             `INSERT INTO orders (
                id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
                address, nearest_city, district, weight, delivery_charge, cod_value, discount,
-               payment_method, payment_gateway_fee,
+               payment_method, payment_gateway_fee, order_status,
                total_selling_price, gross_profit, net_profit, curfox_sync_status,
                curfox_sync_message, curfox_synced_at, curfox_last_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                order_no = VALUES(order_no), created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
                customer_name = VALUES(customer_name), primary_phone = VALUES(primary_phone),
@@ -854,6 +881,7 @@ export async function mutateStore<T>(
                weight = VALUES(weight), delivery_charge = VALUES(delivery_charge),
                cod_value = VALUES(cod_value), discount = VALUES(discount),
                payment_method = VALUES(payment_method), payment_gateway_fee = VALUES(payment_gateway_fee),
+               order_status = VALUES(order_status),
                total_selling_price = VALUES(total_selling_price), gross_profit = VALUES(gross_profit),
                net_profit = VALUES(net_profit), curfox_sync_status = VALUES(curfox_sync_status),
                curfox_sync_message = VALUES(curfox_sync_message), curfox_synced_at = VALUES(curfox_synced_at),
@@ -875,6 +903,7 @@ export async function mutateStore<T>(
               o.discount,
               normalizePaymentMethod(o.paymentMethod),
               o.paymentGatewayFee ?? 0,
+              o.orderStatus ?? "ACTIVE",
               o.totalSellingPrice,
               o.grossProfit,
               o.netProfit,
@@ -957,15 +986,19 @@ export async function buildDashboardView(periodDays: number): Promise<DashboardV
     let totalCod = 0;
 
     for (const o of list) {
-      totalRevenue += o.totalSellingPrice;
-      grossProfit += o.grossProfit;
-      netProfit += o.netProfit;
-      totalDiscount += o.discount;
-      totalDeliveryCharge += o.deliveryCharge;
-      totalCod += o.codValue;
-      for (const it of o.items) {
-        totalItems += it.quantity;
+      const isLost =
+        o.orderStatus === "RETURNED" || o.orderStatus === "CANCELLED";
+      if (!isLost) {
+        totalRevenue += o.totalSellingPrice;
+        grossProfit += o.grossProfit;
+        totalDiscount += o.discount;
+        totalCod += o.codValue;
+        for (const it of o.items) {
+          totalItems += it.quantity;
+        }
       }
+      totalDeliveryCharge += o.deliveryCharge;
+      netProfit += o.netProfit;
     }
 
     return {

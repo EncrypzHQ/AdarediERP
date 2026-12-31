@@ -211,6 +211,10 @@ export default function OrdersListPage() {
                         {o.orderNo || o.waybillNo || `#${o.id}`}
                       </Link>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {(o.orderStatus === "RETURNED" ||
+                          o.orderStatus === "CANCELLED") && (
+                          <Badge tone="rose">{o.orderStatus}</Badge>
+                        )}
                         {o.waybillNo ? (
                           o.orderNo ? (
                             <span className="font-mono text-ink font-semibold">
@@ -261,7 +265,11 @@ export default function OrdersListPage() {
                         {formatLKR(o.codValue)}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
+                    <td
+                      className={`px-4 py-3 text-right font-mono font-bold ${
+                        o.netProfit < 0 ? "text-terracotta" : "text-emerald-700"
+                      }`}
+                    >
                       {formatLKR(o.netProfit)}
                     </td>
                     <td className="px-4 py-3 text-right">
