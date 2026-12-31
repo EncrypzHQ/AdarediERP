@@ -100,6 +100,11 @@ export default function FinancePage() {
   const [failedSearch, setFailedSearch] = useState("");
   const [markingFailedId, setMarkingFailedId] = useState<number | null>(null);
 
+  // COD Payout Complete Modal
+  const [payoutModalOpen, setPayoutModalOpen] = useState(false);
+  const [payoutSearch, setPayoutSearch] = useState("");
+  const [markingPayoutId, setMarkingPayoutId] = useState<number | null>(null);
+
   const load = useCallback(async (periodDays: number) => {
     setLoading(true);
     try {
@@ -215,6 +220,34 @@ export default function FinancePage() {
     }
   };
 
+  const handleMarkCodPayoutComplete = async (
+    orderId: number,
+    refLabel: string,
+    amount: number
+  ) => {
+    if (
+      !window.confirm(
+        `Mark COD Order ${refLabel} payout as COMPLETE (${formatLKR(amount)})? This will move the amount into your Settled Balance.`
+      )
+    ) {
+      return;
+    }
+    setMarkingPayoutId(orderId);
+    try {
+      const res = await fetch(`/api/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ payoutCompleted: true }),
+      });
+      if (res.ok) {
+        await load(days);
+        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+      }
+    } finally {
+      setMarkingPayoutId(null);
+    }
+  };
+
   const q = search.trim().toLowerCase();
   const visibleLedger: MainLedgerRow[] = (data?.mainLedger ?? []).filter((r) => {
     if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
@@ -306,6 +339,15 @@ export default function FinancePage() {
             className="erp-btn-secondary text-xs"
           >
             <Download className="w-3.5 h-3.5" /> Export Ledger CSV
+          </button>
+          <button
+            onClick={() => {
+              setPayoutSearch("");
+              setPayoutModalOpen(true);
+            }}
+            className="erp-btn-secondary text-xs text-sage border-sage/40 hover:bg-sage-light/30"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" /> Payout Complete (COD)
           </button>
           <button
             onClick={() => {
@@ -791,6 +833,23 @@ export default function FinancePage() {
                               </button>
                             ) : row.reconciled ? (
                               <Badge tone="emerald">Settled</Badge>
+                            ) : row.paymentMethod === "cod" && row.orderId ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleMarkCodPayoutComplete(
+                                    row.orderId!,
+                                    row.reference,
+                                    row.credit
+                                  )
+                                }
+                                title="Click to mark COD payout complete"
+                              >
+                                <Badge tone="amber">
+                                  <Clock className="w-3 h-3 mr-1" />
+                                  COD Pending • Mark Paid
+                                </Badge>
+                              </button>
                             ) : (
                               <Badge tone="amber">
                                 {row.paymentChannel} Pending
@@ -838,6 +897,107 @@ export default function FinancePage() {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* COD Payout Complete Selector Modal */}
+      {payoutModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setPayoutModalOpen(false)}
+        >
+          <div
+            className="bg-cream rounded-2xl max-w-2xl w-full p-6 border border-sand shadow-soft space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-ink flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-sage" />
+                  Mark COD Order Payout Complete
+                </h2>
+                <p className="text-xs text-muted mt-0.5">
+                  Select a COD order whose courier remittance has been received
+                  to move it from Pending COD into your Settled Balance.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayoutModalOpen(false)}
+                className="p-1 text-muted hover:text-ink"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-stone absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={payoutSearch}
+                onChange={(e) => setPayoutSearch(e.target.value)}
+                placeholder="Search pending COD order no, waybill, customer, district..."
+                className="erp-input pl-8 py-2 text-xs"
+              />
+            </div>
+
+            <div className="max-h-80 overflow-y-auto space-y-2">
+              {(data?.activeCodOrders ?? [])
+                .filter((o) => !o.payoutCompleted)
+                .filter((o) => {
+                  const pq = payoutSearch.trim().toLowerCase();
+                  if (!pq) return true;
+                  return (
+                    (o.orderNo || "").toLowerCase().includes(pq) ||
+                    (o.waybillNo || "").toLowerCase().includes(pq) ||
+                    o.customerName.toLowerCase().includes(pq) ||
+                    o.district.toLowerCase().includes(pq)
+                  );
+                })
+                .map((o) => {
+                  const ref = o.orderNo || o.waybillNo || `#${o.id}`;
+                  return (
+                    <div
+                      key={o.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-oat border border-sand"
+                    >
+                      <div className="text-xs min-w-0">
+                        <div className="font-mono font-bold text-ink">
+                          {ref}
+                          {o.waybillNo && o.orderNo ? ` • WB: ${o.waybillNo}` : ""}
+                        </div>
+                        <div className="text-ink font-medium truncate">
+                          {o.customerName} ({o.district})
+                        </div>
+                        <div className="text-muted text-[11px]">
+                          {formatDate(o.createdAt)} • COD Receivable:{" "}
+                          <span className="font-mono font-bold text-emerald-700">
+                            {formatLKR(o.codValue)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={markingPayoutId === o.id}
+                        onClick={() =>
+                          handleMarkCodPayoutComplete(o.id, ref, o.codValue)
+                        }
+                        className="erp-btn-primary text-xs shrink-0"
+                      >
+                        {markingPayoutId === o.id
+                          ? "Updating..."
+                          : `Payout Complete (${formatLKR(o.codValue)})`}
+                      </button>
+                    </div>
+                  );
+                })}
+              {(data?.activeCodOrders ?? []).filter((o) => !o.payoutCompleted)
+                .length === 0 && (
+                <div className="text-xs text-muted text-center py-8">
+                  All active COD orders have completed payouts.
+                </div>
+              )}
             </div>
           </div>
         </div>

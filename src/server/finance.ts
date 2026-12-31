@@ -86,6 +86,7 @@ export interface ActiveCodOrderOption {
   createdAt: string;
   codValue: number;
   deliveryCharge: number;
+  payoutCompleted: boolean;
 }
 
 export interface FinanceDashboardData {
@@ -538,13 +539,13 @@ export async function buildFinanceDashboard(
       row.netAfterFee += netReceivable;
     }
 
-    if (cfg.value === "cod") {
+    if (cfg.value === "cod" && !o.payoutCompleted) {
       pendingCodAmount += netReceivable;
       pendingCodProfit += o.netProfit;
-    } else if (cfg.value === "mintpay") {
+    } else if (cfg.value === "mintpay" && !o.payoutCompleted) {
       pendingMintpayAmount += netReceivable;
       pendingMintpayProfit += o.netProfit;
-    } else if (cfg.value === "koko") {
+    } else if (cfg.value === "koko" && !o.payoutCompleted) {
       pendingKokoAmount += netReceivable;
       pendingKokoProfit += o.netProfit;
     }
@@ -637,7 +638,8 @@ export async function buildFinanceDashboard(
     }
 
     const isPendingPayout =
-      cfg.value === "cod" || cfg.value === "mintpay" || cfg.value === "koko";
+      (cfg.value === "cod" || cfg.value === "mintpay" || cfg.value === "koko") &&
+      !o.payoutCompleted;
     const isBankTransfer = cfg.value === "bank_transfer";
     const orderTotal = Math.max(
       0,
@@ -753,6 +755,7 @@ export async function buildFinanceDashboard(
       createdAt: o.createdAt,
       codValue: o.codValue,
       deliveryCharge: o.deliveryCharge,
+      payoutCompleted: Boolean(o.payoutCompleted),
     }));
 
   return {

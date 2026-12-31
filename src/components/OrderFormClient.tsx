@@ -80,7 +80,7 @@ export function OrderFormClient({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     existingOrder?.paymentMethod ?? "cod"
   );
-  const [pushToCurfox, setPushToCurfox] = useState(false);
+  const [pushToCurfox, setPushToCurfox] = useState(true);
 
   const [items, setItems] = useState<FormLineItem[]>(
     existingOrder?.items?.length
@@ -229,7 +229,7 @@ export function OrderFormClient({
         discount: Number(discount) || 0,
         paymentMethod,
         codValue: codValue !== "" ? Number(codValue) : computed.suggestedCod,
-        pushToCurfox: !isEdit && pushToCurfox,
+        pushToCurfox: !isEdit && pushToCurfox && waybillNo.trim().length > 0,
         items: items.map((it) => ({
           bedsheetType: it.bedsheetType,
           bedSize: it.bedSize,
@@ -310,11 +310,10 @@ export function OrderFormClient({
               </div>
               <div>
                 <label className="font-semibold block mb-1">
-                  Royal Express Waybill ID {pushToCurfox ? "*" : "(Optional)"}
+                  Royal Express Waybill ID (Auto-syncs if entered)
                 </label>
                 <input
-                  required={pushToCurfox}
-                  placeholder="Assign when packing (e.g. WB89216)"
+                  placeholder="Assign when packing (e.g. RM03374833)"
                   value={waybillNo}
                   onChange={(e) => setWaybillNo(e.target.value)}
                   className="erp-input font-mono"

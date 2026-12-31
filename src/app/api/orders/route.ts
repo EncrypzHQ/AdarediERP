@@ -118,6 +118,10 @@ export async function POST(req: NextRequest) {
           paymentMethod,
           paymentGatewayFee: totals.paymentGatewayFee,
           orderStatus,
+          payoutCompleted:
+            paymentMethod === "bank_transfer" ||
+            paymentMethod === "payhere" ||
+            paymentMethod === "payable",
           totalSellingPrice: totals.totalSellingPrice,
           grossProfit: totals.grossProfit,
           netProfit: totals.netProfit,
@@ -147,7 +151,12 @@ export async function POST(req: NextRequest) {
     }
 
     const curfoxCfg = getCurfoxConfig();
-    if (d.pushToCurfox && curfoxCfg.autoSyncOnCreate && curfoxCfg.configured) {
+    if (
+      d.pushToCurfox &&
+      waybillNo.length > 0 &&
+      curfoxCfg.autoSyncOnCreate &&
+      curfoxCfg.configured
+    ) {
       saved = await syncOrderToCurfox(saved.id);
     }
 

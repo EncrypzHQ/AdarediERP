@@ -173,6 +173,7 @@ export async function PATCH(
       waybillNo?: string;
       orderNo?: string | null;
       orderStatus?: OrderStatus;
+      payoutCompleted?: boolean;
     };
     const nextWaybill =
       body.waybillNo !== undefined ? String(body.waybillNo).trim() : undefined;
@@ -217,6 +218,9 @@ export async function PATCH(
       }
       if (nextOrderStatus !== undefined) {
         ord.orderStatus = nextOrderStatus;
+        if (nextOrderStatus !== "ACTIVE") {
+          ord.payoutCompleted = false;
+        }
         const totals = calculateOrderTotals(
           ord.items,
           ord.discount,
@@ -227,6 +231,9 @@ export async function PATCH(
         ord.grossProfit = totals.grossProfit;
         ord.paymentGatewayFee = totals.paymentGatewayFee;
         ord.netProfit = totals.netProfit;
+      }
+      if (typeof body.payoutCompleted === "boolean") {
+        ord.payoutCompleted = body.payoutCompleted;
       }
       return ord;
     });

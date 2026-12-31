@@ -41,6 +41,7 @@ export interface CustomerOrder {
   paymentMethod: PaymentMethod;
   paymentGatewayFee: number;
   orderStatus: OrderStatus;
+  payoutCompleted: boolean;
   totalSellingPrice: number;
   grossProfit: number;
   netProfit: number;

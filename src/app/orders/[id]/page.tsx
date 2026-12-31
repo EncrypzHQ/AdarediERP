@@ -159,6 +159,18 @@ export default function OrderDetailPage() {
     }
   };
 
+  const handlePayoutComplete = async () => {
+    if (!order) return;
+    const res = await fetch(`/api/orders/${order.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payoutCompleted: true }),
+    });
+    if (res.ok) {
+      setOrder(await res.json());
+    }
+  };
+
   const handleDelete = async () => {
     if (!order) return;
     const label = order.orderNo || order.waybillNo || `#${order.id}`;
@@ -209,6 +221,27 @@ export default function OrderDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {order.paymentMethod === "cod" &&
+            (order.orderStatus || "ACTIVE") === "ACTIVE" &&
+            (!order.payoutCompleted ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Mark COD Order ${order.orderNo || order.waybillNo || `#${order.id}`} payout as COMPLETE (${formatLKR(order.codValue)})?`
+                    )
+                  ) {
+                    handlePayoutComplete();
+                  }
+                }}
+                className="erp-btn-primary text-xs py-1.5"
+              >
+                Payout Complete
+              </button>
+            ) : (
+              <Badge tone="emerald">COD Payout Complete</Badge>
+            ))}
           {order.paymentMethod === "cod" &&
             (order.orderStatus || "ACTIVE") === "ACTIVE" && (
               <button

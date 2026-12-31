@@ -44,7 +44,7 @@ declare global {
   // eslint-disable-next-line no-var
   var __adarediStorefrontTableReady: boolean | undefined;
   // eslint-disable-next-line no-var
-  var __adarediOrderNoSchemaReady: boolean | undefined;
+  var __adarediOrdersSchemaVersion: number | undefined;
 }
 
 function getDatabaseUrl(): string | null {
@@ -145,6 +145,7 @@ async function ensureMysqlInit(): Promise<Pool> {
           payment_method VARCHAR(30) DEFAULT 'cod' NOT NULL,
           payment_gateway_fee DECIMAL(12,2) DEFAULT 0 NOT NULL,
           order_status VARCHAR(20) DEFAULT 'ACTIVE' NOT NULL,
+          payout_completed TINYINT(1) DEFAULT 0 NOT NULL,
           total_selling_price DECIMAL(12,2) DEFAULT 0 NOT NULL,
           gross_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
           net_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
@@ -279,8 +280,12 @@ function mapStorefrontBedSize(
   return "QUEEN";
 }
 
+const CURRENT_ORDERS_SCHEMA_VERSION = 4;
+
 async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
-  if (globalThis.__adarediOrderNoSchemaReady) return;
+  if (globalThis.__adarediOrdersSchemaVersion === CURRENT_ORDERS_SCHEMA_VERSION) {
+    return;
+  }
 
   const [orderNoCol] = await pool.query<RowDataPacket[]>(
     "SHOW COLUMNS FROM orders LIKE 'order_no'"
@@ -327,6 +332,15 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
     );
   }
 
+  const [payoutCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'payout_completed'"
+  );
+  if (payoutCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN payout_completed TINYINT(1) NOT NULL DEFAULT 0 AFTER order_status"
+    );
+  }
+
   // Migrate previously imported storefront orders where order_number (ADR-...) was placed into waybill_no
   await pool.query(`
     UPDATE orders
@@ -336,7 +350,7 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
       AND waybill_no LIKE 'ADR-%'
   `);
 
-  globalThis.__adarediOrderNoSchemaReady = true;
+  globalThis.__adarediOrdersSchemaVersion = CURRENT_ORDERS_SCHEMA_VERSION;
 }
 
 export async function syncStorefrontOrders(options?: {
@@ -632,14 +646,20 @@ export async function syncStorefrontOrders(options?: {
           );
 
         const erpOrderId = nextOrderId++;
+        const payoutCompleted =
+          paymentMethod === "bank_transfer" ||
+          paymentMethod === "payhere" ||
+          paymentMethod === "payable"
+            ? 1
+            : 0;
         await conn.query(
           `INSERT INTO orders (
              id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
              address, nearest_city, district, weight, delivery_charge, cod_value, discount,
-             payment_method, payment_gateway_fee, order_status,
+             payment_method, payment_gateway_fee, order_status, payout_completed,
              total_selling_price, gross_profit, net_profit, curfox_sync_status,
              curfox_sync_message, curfox_synced_at, curfox_last_status
-           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
+           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
           [
             erpOrderId,
             orderNo,
@@ -655,6 +675,7 @@ export async function syncStorefrontOrders(options?: {
             paymentMethod,
             totals.paymentGatewayFee,
             orderStatus,
+            payoutCompleted,
             totals.totalSellingPrice,
             totals.grossProfit,
             totals.netProfit,
@@ -785,6 +806,7 @@ export async function readStore(): Promise<AdarediStoreData> {
             ? String(r.order_status || "ACTIVE").toUpperCase()
             : "ACTIVE"
         ) as OrderStatus,
+        payoutCompleted: Number(r.payout_completed ?? 0) === 1,
         totalSellingPrice: Number(r.total_selling_price),
         grossProfit: Number(r.gross_profit),
         netProfit: Number(r.net_profit),
@@ -871,10 +893,10 @@ export async function mutateStore<T>(
             `INSERT INTO orders (
                id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
                address, nearest_city, district, weight, delivery_charge, cod_value, discount,
-               payment_method, payment_gateway_fee, order_status,
+               payment_method, payment_gateway_fee, order_status, payout_completed,
                total_selling_price, gross_profit, net_profit, curfox_sync_status,
                curfox_sync_message, curfox_synced_at, curfox_last_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                order_no = VALUES(order_no), created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
                customer_name = VALUES(customer_name), primary_phone = VALUES(primary_phone),
@@ -883,7 +905,7 @@ export async function mutateStore<T>(
                weight = VALUES(weight), delivery_charge = VALUES(delivery_charge),
                cod_value = VALUES(cod_value), discount = VALUES(discount),
                payment_method = VALUES(payment_method), payment_gateway_fee = VALUES(payment_gateway_fee),
-               order_status = VALUES(order_status),
+               order_status = VALUES(order_status), payout_completed = VALUES(payout_completed),
                total_selling_price = VALUES(total_selling_price), gross_profit = VALUES(gross_profit),
                net_profit = VALUES(net_profit), curfox_sync_status = VALUES(curfox_sync_status),
                curfox_sync_message = VALUES(curfox_sync_message), curfox_synced_at = VALUES(curfox_synced_at),
@@ -906,6 +928,7 @@ export async function mutateStore<T>(
               normalizePaymentMethod(o.paymentMethod),
               o.paymentGatewayFee ?? 0,
               o.orderStatus ?? "ACTIVE",
+              o.payoutCompleted ? 1 : 0,
               o.totalSellingPrice,
               o.grossProfit,
               o.netProfit,
