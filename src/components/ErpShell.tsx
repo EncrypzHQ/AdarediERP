@@ -238,14 +238,17 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
       <aside className="hidden lg:flex lg:flex-col lg:w-64 bg-cream border-r border-sand fixed inset-y-0 left-0 z-30">
         <div className="px-5 py-5 border-b border-sand flex items-center gap-3">
           <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-sage text-white flex items-center justify-center font-editorial text-2xl font-bold leading-none">
-              a.
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/brand/adaredi-logo.svg"
+              alt="adaredi.com logo"
+              className="w-9 h-9 rounded-xl shrink-0 shadow-sm"
+            />
             <div>
-              <div className="text-sm font-bold tracking-tight text-ink">
-                ADAREDI
+              <div className="text-base font-extrabold tracking-tight text-ink leading-none">
+                adaredi.com
               </div>
-              <div className="text-[11px] text-muted">
+              <div className="text-[11px] text-muted mt-1">
                 Orders &amp; Profit Hub
               </div>
             </div>
@@ -281,10 +284,15 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Header */}
       <header className="lg:hidden fixed top-0 inset-x-0 h-14 bg-cream border-b border-sand z-30 flex items-center justify-between px-4">
         <Link href="/dashboard" className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-sage text-white flex items-center justify-center font-editorial text-xl font-bold">
-            a.
-          </div>
-          <span className="font-bold text-sm tracking-tight">ADAREDI</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/brand/adaredi-logo.svg"
+            alt="adaredi.com logo"
+            className="w-8 h-8 rounded-lg shrink-0"
+          />
+          <span className="font-extrabold text-base tracking-tight text-ink">
+            adaredi.com
+          </span>
         </Link>
         <div className="flex items-center gap-2">
           <button
@@ -319,8 +327,16 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
             className="w-64 bg-cream h-full flex flex-col border-r border-sand"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-sand font-bold text-sm text-ink">
-              ADAREDI • Orders &amp; Profit Hub
+            <div className="px-5 py-4 border-b border-sand flex items-center gap-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/brand/adaredi-logo.svg"
+                alt="adaredi.com logo"
+                className="w-7 h-7 rounded-lg shrink-0"
+              />
+              <span className="font-extrabold text-sm tracking-tight text-ink">
+                adaredi.com
+              </span>
             </div>
             {renderNav(() => setMobileOpen(false))}
             <div className="p-4 border-t border-sand">

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { mutateStore, readStore } from "@/server/db";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
 import { getCurfoxConfig, syncOrderToCurfox } from "@/server/curfox";
+import { generateManualOrderNumber } from "@/server/order-number";
 import { orderRequestSchema } from "@/server/validation";
 import type { BedSize, BedsheetType, CustomerOrder, OrderItem } from "@/server/types";
 
@@ -84,9 +85,16 @@ export async function POST(req: NextRequest) {
             ? new Date(d.createdAt).toISOString()
             : new Date().toISOString();
 
+        const resolvedOrderNo =
+          orderNo ||
+          generateManualOrderNumber(
+            store.orders.map((o) => o.orderNo),
+            createdAt
+          );
+
         const order: CustomerOrder = {
           id: orderId,
-          orderNo,
+          orderNo: resolvedOrderNo,
           createdAt,
           waybillNo,
           customerName: d.customerName.trim(),
@@ -95,7 +103,7 @@ export async function POST(req: NextRequest) {
           address: d.address.trim(),
           nearestCity: d.nearestCity.trim(),
           district: d.district.trim(),
-          weight: d.weight ?? null,
+          weight: d.weight ?? 1,
           deliveryCharge: d.deliveryCharge,
           codValue: d.codValue,
           discount: d.discount,

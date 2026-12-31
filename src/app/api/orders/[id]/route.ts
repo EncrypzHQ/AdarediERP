@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mutateStore, readStore } from "@/server/db";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
+import { generateManualOrderNumber } from "@/server/order-number";
 import { orderRequestSchema } from "@/server/validation";
 import type { BedSize, BedsheetType, OrderItem } from "@/server/types";
 
@@ -90,7 +91,17 @@ export async function PUT(
 
       const totals = calculateOrderTotals(items, d.discount, d.deliveryCharge);
       if (orderNo !== undefined) {
-        ord.orderNo = orderNo;
+        ord.orderNo =
+          orderNo ||
+          generateManualOrderNumber(
+            store.orders.filter((o) => o.id !== ord.id).map((o) => o.orderNo),
+            ord.createdAt
+          );
+      } else if (!ord.orderNo) {
+        ord.orderNo = generateManualOrderNumber(
+          store.orders.filter((o) => o.id !== ord.id).map((o) => o.orderNo),
+          ord.createdAt
+        );
       }
       ord.waybillNo = waybillNo;
       ord.customerName = d.customerName.trim();

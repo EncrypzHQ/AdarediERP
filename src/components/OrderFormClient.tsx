@@ -55,7 +55,7 @@ export function OrderFormClient({
   );
   const [district, setDistrict] = useState(existingOrder?.district ?? "Colombo");
   const [weight, setWeight] = useState(
-    existingOrder?.weight ? String(existingOrder.weight) : "1.5"
+    existingOrder?.weight ? String(existingOrder.weight) : "1"
   );
   const [deliveryCharge, setDeliveryCharge] = useState(
     existingOrder ? String(existingOrder.deliveryCharge) : "400"
@@ -263,10 +263,10 @@ export function OrderFormClient({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
                 <label className="font-semibold block mb-1">
-                  Order Number (Website / Ref)
+                  Order Number (Auto-generated if blank)
                 </label>
                 <input
-                  placeholder="Optional (e.g. ADR-20261231-1001)"
+                  placeholder="Auto: ORD-YYYYMMDD-XXXX (or Website ADR-...)"
                   value={orderNo}
                   onChange={(e) => setOrderNo(e.target.value)}
                   className="erp-input font-mono"
