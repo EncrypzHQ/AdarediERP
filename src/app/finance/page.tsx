@@ -16,6 +16,7 @@ import {
   Search,
   BookOpen,
   ExternalLink,
+  AlertTriangle,
   X,
 } from "lucide-react";
 import { formatDate, formatLKR } from "@/lib/format";
@@ -93,6 +94,11 @@ export default function FinancePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [form, setForm] = useState(EMPTY_FORM);
+
+  // COD Order Failed Modal
+  const [failedModalOpen, setFailedModalOpen] = useState(false);
+  const [failedSearch, setFailedSearch] = useState("");
+  const [markingFailedId, setMarkingFailedId] = useState<number | null>(null);
 
   const load = useCallback(async (periodDays: number) => {
     setLoading(true);
@@ -179,6 +185,34 @@ export default function FinancePage() {
     }
     const res = await fetch(`/api/finance?id=${id}`, { method: "DELETE" });
     if (res.ok) load(days);
+  };
+
+  const handleMarkCodFailed = async (
+    orderId: number,
+    refLabel: string,
+    deliveryLoss: number
+  ) => {
+    if (
+      !window.confirm(
+        `Mark COD Order ${refLabel} as FAILED? This will automatically deduct ${formatLKR(deliveryLoss)} courier charge loss from the Main Ledger and Profit.`
+      )
+    ) {
+      return;
+    }
+    setMarkingFailedId(orderId);
+    try {
+      const res = await fetch(`/api/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderStatus: "FAILED" }),
+      });
+      if (res.ok) {
+        await load(days);
+        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+      }
+    } finally {
+      setMarkingFailedId(null);
+    }
   };
 
   const q = search.trim().toLowerCase();
@@ -272,6 +306,15 @@ export default function FinancePage() {
             className="erp-btn-secondary text-xs"
           >
             <Download className="w-3.5 h-3.5" /> Export Ledger CSV
+          </button>
+          <button
+            onClick={() => {
+              setFailedSearch("");
+              setFailedModalOpen(true);
+            }}
+            className="erp-btn-secondary text-xs text-terracotta border-rose-500/30 hover:bg-terracotta-light"
+          >
+            <AlertTriangle className="w-3.5 h-3.5" /> Order Failed (COD)
           </button>
           <button
             onClick={openCreateModal}
@@ -795,6 +838,107 @@ export default function FinancePage() {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* COD Order Failed Selector Modal */}
+      {failedModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setFailedModalOpen(false)}
+        >
+          <div
+            className="bg-cream rounded-2xl max-w-2xl w-full p-6 border border-sand shadow-soft space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-ink flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 text-terracotta" />
+                  Select Failed COD Order
+                </h2>
+                <p className="text-xs text-muted mt-0.5">
+                  Selecting a failed COD order removes it from Pending COD and
+                  automatically deducts its courier charge from your Main Ledger
+                  and Profit.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFailedModalOpen(false)}
+                className="p-1 text-muted hover:text-ink"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-stone absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={failedSearch}
+                onChange={(e) => setFailedSearch(e.target.value)}
+                placeholder="Search COD order no, waybill, customer, district..."
+                className="erp-input pl-8 py-2 text-xs"
+              />
+            </div>
+
+            <div className="max-h-80 overflow-y-auto space-y-2">
+              {(data?.activeCodOrders ?? [])
+                .filter((o) => {
+                  const fq = failedSearch.trim().toLowerCase();
+                  if (!fq) return true;
+                  return (
+                    (o.orderNo || "").toLowerCase().includes(fq) ||
+                    (o.waybillNo || "").toLowerCase().includes(fq) ||
+                    o.customerName.toLowerCase().includes(fq) ||
+                    o.district.toLowerCase().includes(fq)
+                  );
+                })
+                .map((o) => {
+                  const ref = o.orderNo || o.waybillNo || `#${o.id}`;
+                  return (
+                    <div
+                      key={o.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-oat border border-sand"
+                    >
+                      <div className="text-xs min-w-0">
+                        <div className="font-mono font-bold text-ink">
+                          {ref}
+                          {o.waybillNo && o.orderNo ? ` • WB: ${o.waybillNo}` : ""}
+                        </div>
+                        <div className="text-ink font-medium truncate">
+                          {o.customerName} ({o.district})
+                        </div>
+                        <div className="text-muted text-[11px]">
+                          {formatDate(o.createdAt)} • COD:{" "}
+                          {formatLKR(o.codValue)} • Courier Loss:{" "}
+                          <span className="font-mono font-bold text-terracotta">
+                            -{formatLKR(o.deliveryCharge)}
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={markingFailedId === o.id}
+                        onClick={() =>
+                          handleMarkCodFailed(o.id, ref, o.deliveryCharge)
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-terracotta text-white hover:bg-terracotta-dark disabled:opacity-50 text-xs font-semibold shrink-0 transition"
+                      >
+                        {markingFailedId === o.id
+                          ? "Deducting..."
+                          : `Mark Failed (-${formatLKR(o.deliveryCharge)})`}
+                      </button>
+                    </div>
+                  );
+                })}
+              {(data?.activeCodOrders ?? []).length === 0 && (
+                <div className="text-xs text-muted text-center py-8">
+                  No active COD orders available to mark as failed.
+                </div>
+              )}
             </div>
           </div>
         </div>

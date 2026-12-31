@@ -209,6 +209,24 @@ export default function OrderDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {order.paymentMethod === "cod" &&
+            (order.orderStatus || "ACTIVE") === "ACTIVE" && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Mark COD Order ${order.orderNo || order.waybillNo || `#${order.id}`} as FAILED? Courier charge (${formatLKR(order.deliveryCharge)}) will be deducted as a loss from your Main Ledger.`
+                    )
+                  ) {
+                    handleStatusChange("FAILED");
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-terracotta text-white hover:bg-terracotta-dark text-xs font-semibold transition"
+              >
+                Order Failed
+              </button>
+            )}
           <select
             value={order.orderStatus || "ACTIVE"}
             onChange={(e) => handleStatusChange(e.target.value as OrderStatus)}
@@ -216,6 +234,7 @@ export default function OrderDetailPage() {
             title="Order Status"
           >
             <option value="ACTIVE">Status: Active</option>
+            <option value="FAILED">Order Failed</option>
             <option value="RETURNED">Returned (RTO)</option>
             <option value="CANCELLED">Cancelled</option>
           </select>
@@ -491,11 +510,16 @@ export default function OrderDetailPage() {
               </span>
             </div>
             {(order.orderStatus === "RETURNED" ||
-              order.orderStatus === "CANCELLED") && (
+              order.orderStatus === "CANCELLED" ||
+              order.orderStatus === "FAILED") && (
               <div className="p-3 rounded-xl bg-terracotta-light border border-rose-500/30 text-terracotta text-xs font-medium">
-                {order.orderStatus === "RETURNED" ? "Returned" : "Cancelled"} order
-                — Courier charge ({formatLKR(order.deliveryCharge)}) deducted as
-                loss from profit.
+                {order.orderStatus === "FAILED"
+                  ? "Failed COD"
+                  : order.orderStatus === "RETURNED"
+                    ? "Returned"
+                    : "Cancelled"}{" "}
+                order — Courier charge ({formatLKR(order.deliveryCharge)})
+                deducted as loss from profit &amp; Main Ledger.
               </div>
             )}
             <div className="flex justify-between items-center pt-3 border-t border-sand">

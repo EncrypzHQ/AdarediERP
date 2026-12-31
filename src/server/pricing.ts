@@ -185,8 +185,12 @@ export function calculateOrderTotals(
   const safeDiscount = Math.max(0, discount || 0);
   const safeDelivery = Math.max(0, deliveryCharge || 0);
 
-  // Returned or Cancelled order: no product revenue/profit; we lose the courier charge from profit
-  if (orderStatus === "RETURNED" || orderStatus === "CANCELLED") {
+  // Returned, Cancelled, or Failed order: no product revenue/profit; we lose the courier charge from profit
+  if (
+    orderStatus === "RETURNED" ||
+    orderStatus === "CANCELLED" ||
+    orderStatus === "FAILED"
+  ) {
     const courierLoss = paymentMethod === "cod" || safeDelivery > 0 ? safeDelivery : 0;
     return {
       totalSellingPrice: Math.round(totalSellingPrice * 100) / 100,

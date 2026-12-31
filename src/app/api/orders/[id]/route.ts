@@ -184,7 +184,7 @@ export async function PATCH(
         : undefined;
     const nextOrderStatus: OrderStatus | undefined =
       body.orderStatus &&
-      ["ACTIVE", "RETURNED", "CANCELLED"].includes(body.orderStatus)
+      ["ACTIVE", "RETURNED", "CANCELLED", "FAILED"].includes(body.orderStatus)
         ? body.orderStatus
         : undefined;
 

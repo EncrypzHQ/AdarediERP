@@ -77,6 +77,17 @@ export interface MainLedgerRow {
   notes?: string | null;
 }
 
+export interface ActiveCodOrderOption {
+  id: number;
+  orderNo?: string | null;
+  waybillNo: string;
+  customerName: string;
+  district: string;
+  createdAt: string;
+  codValue: number;
+  deliveryCharge: number;
+}
+
 export interface FinanceDashboardData {
   periodDays: number;
   pnl: {
@@ -102,6 +113,7 @@ export interface FinanceDashboardData {
   expensesByCategory: Array<{ category: string; amount: number }>;
   transactions: FinanceTransaction[];
   mainLedger: MainLedgerRow[];
+  activeCodOrders: ActiveCodOrderOption[];
   ledgerTotals: {
     totalCredits: number;
     totalDebits: number;
@@ -493,11 +505,13 @@ export async function buildFinanceDashboard(
 
   for (const o of orders) {
     const isLostOrder =
-      o.orderStatus === "RETURNED" || o.orderStatus === "CANCELLED";
+      o.orderStatus === "RETURNED" ||
+      o.orderStatus === "CANCELLED" ||
+      o.orderStatus === "FAILED";
     const cfg = getPaymentMethodConfig(o.paymentMethod);
 
     if (isLostOrder) {
-      // Returned or cancelled order: no revenue, no pending payout; courier charge is a realized loss
+      // Returned, cancelled, or failed order: no revenue, no pending payout; courier charge is a realized loss
       orderNetProfit += o.netProfit; // negative (-deliveryCharge)
       continue;
     }
@@ -585,13 +599,21 @@ export async function buildFinanceDashboard(
   for (const o of orders) {
     const cfg = getPaymentMethodConfig(o.paymentMethod);
     const isLostOrder =
-      o.orderStatus === "RETURNED" || o.orderStatus === "CANCELLED";
+      o.orderStatus === "RETURNED" ||
+      o.orderStatus === "CANCELLED" ||
+      o.orderStatus === "FAILED";
     const ref = o.orderNo || o.waybillNo || `#${o.id}`;
     const dateStr = o.createdAt.slice(0, 10);
 
     if (isLostOrder) {
       const lostCourier = Math.max(0, o.deliveryCharge || 0);
       if (lostCourier > 0) {
+        const statusWord =
+          o.orderStatus === "FAILED"
+            ? "Failed COD"
+            : o.orderStatus === "RETURNED"
+              ? "Returned"
+              : "Cancelled";
         rawLedger.push({
           rowKey: `ord-loss-${o.id}`,
           source: "order",
@@ -599,9 +621,9 @@ export async function buildFinanceDashboard(
           date: dateStr,
           sortTs: o.createdAt,
           accountCode: ACCOUNT_META.courier_delivery.code,
-          accountName: "Courier Loss (Return / Cancel)",
+          accountName: `Courier Loss (${statusWord})`,
           category: "courier_delivery",
-          description: `${o.orderStatus === "RETURNED" ? "Returned" : "Cancelled"} Order ${ref} — Lost Courier Charge (${o.customerName})`,
+          description: `${statusWord} Order ${ref} — Lost Courier Charge (${o.customerName})`,
           reference: ref,
           paymentChannel: cfg.shortLabel,
           paymentMethod: cfg.value,
@@ -616,6 +638,7 @@ export async function buildFinanceDashboard(
 
     const isPendingPayout =
       cfg.value === "cod" || cfg.value === "mintpay" || cfg.value === "koko";
+    const isBankTransfer = cfg.value === "bank_transfer";
     const orderTotal = Math.max(
       0,
       o.totalSellingPrice - o.discount + o.deliveryCharge
@@ -627,10 +650,14 @@ export async function buildFinanceDashboard(
       orderId: o.id,
       date: dateStr,
       sortTs: o.createdAt,
-      accountCode: ACCOUNT_META.order_sales.code,
-      accountName: ACCOUNT_META.order_sales.name,
+      accountCode: isBankTransfer ? "1000" : ACCOUNT_META.order_sales.code,
+      accountName: isBankTransfer
+        ? "Bank Transfer — Full Total"
+        : ACCOUNT_META.order_sales.name,
       category: "order_sales",
-      description: `Order ${ref} — ${o.customerName} (${o.district})`,
+      description: isBankTransfer
+        ? `Bank Transfer Order ${ref} (Full Total) — ${o.customerName} (${o.district})`
+        : `Order ${ref} — ${o.customerName} (${o.district})`,
       reference: ref,
       paymentChannel: cfg.shortLabel,
       paymentMethod: cfg.value,
@@ -711,6 +738,23 @@ export async function buildFinanceDashboard(
     pendingMintpayProfit -
     pendingKokoProfit;
 
+  const activeCodOrders: ActiveCodOrderOption[] = store.orders
+    .filter(
+      (o) =>
+        getPaymentMethodConfig(o.paymentMethod).value === "cod" &&
+        o.orderStatus === "ACTIVE"
+    )
+    .map((o) => ({
+      id: o.id,
+      orderNo: o.orderNo ?? null,
+      waybillNo: o.waybillNo,
+      customerName: o.customerName,
+      district: o.district,
+      createdAt: o.createdAt,
+      codValue: o.codValue,
+      deliveryCharge: o.deliveryCharge,
+    }));
+
   return {
     periodDays,
     pnl: {
@@ -743,6 +787,7 @@ export async function buildFinanceDashboard(
       .sort((a, b) => b.amount - a.amount),
     transactions,
     mainLedger,
+    activeCodOrders,
     ledgerTotals: {
       totalCredits: round2(totalCredits),
       totalDebits: round2(totalDebits),

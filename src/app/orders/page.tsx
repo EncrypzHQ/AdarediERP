@@ -212,7 +212,8 @@ export default function OrdersListPage() {
                       </Link>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                         {(o.orderStatus === "RETURNED" ||
-                          o.orderStatus === "CANCELLED") && (
+                          o.orderStatus === "CANCELLED" ||
+                          o.orderStatus === "FAILED") && (
                           <Badge tone="rose">{o.orderStatus}</Badge>
                         )}
                         {o.waybillNo ? (

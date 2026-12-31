@@ -576,11 +576,13 @@ export async function syncStorefrontOrders(options?: {
         const paymentMethod = normalizePaymentMethod(ao.payment_method);
         const rawSfStatus = String(ao.status || "pending").trim().toLowerCase();
         const orderStatus: OrderStatus =
-          rawSfStatus === "cancelled" || rawSfStatus === "failed"
-            ? "CANCELLED"
-            : rawSfStatus === "returned"
-              ? "RETURNED"
-              : "ACTIVE";
+          rawSfStatus === "failed"
+            ? "FAILED"
+            : rawSfStatus === "cancelled"
+              ? "CANCELLED"
+              : rawSfStatus === "returned"
+                ? "RETURNED"
+                : "ACTIVE";
         const totals = calculateOrderTotals(
           mappedItems,
           discount,
@@ -777,7 +779,7 @@ export async function readStore(): Promise<AdarediStoreData> {
         paymentMethod: normalizePaymentMethod(r.payment_method),
         paymentGatewayFee: Number(r.payment_gateway_fee ?? 0),
         orderStatus: (
-          ["ACTIVE", "RETURNED", "CANCELLED"].includes(
+          ["ACTIVE", "RETURNED", "CANCELLED", "FAILED"].includes(
             String(r.order_status || "ACTIVE").toUpperCase()
           )
             ? String(r.order_status || "ACTIVE").toUpperCase()
@@ -987,7 +989,9 @@ export async function buildDashboardView(periodDays: number): Promise<DashboardV
 
     for (const o of list) {
       const isLost =
-        o.orderStatus === "RETURNED" || o.orderStatus === "CANCELLED";
+        o.orderStatus === "RETURNED" ||
+        o.orderStatus === "CANCELLED" ||
+        o.orderStatus === "FAILED";
       if (!isLost) {
         totalRevenue += o.totalSellingPrice;
         grossProfit += o.grossProfit;
