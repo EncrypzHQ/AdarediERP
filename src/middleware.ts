@@ -5,6 +5,22 @@ import {
   verifySessionToken,
 } from "@/lib/auth";
 
+function buildPublicUrl(req: NextRequest, targetPath: string): URL {
+  const forwardedHost = req.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const host = forwardedHost || req.headers.get("host") || req.nextUrl.host;
+  const forwardedProto = req.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  const proto =
+    forwardedProto ||
+    (req.nextUrl.protocol ? req.nextUrl.protocol.replace(/:$/, "") : "http");
+  return new URL(targetPath, `${proto}://${host}`);
+}
+
 export async function middleware(req: NextRequest) {
   const cfg = getAuthConfig();
   if (!cfg.enabled) {
@@ -25,7 +41,7 @@ export async function middleware(req: NextRequest) {
     if (pathname === "/login") {
       const existingToken = req.cookies.get(ERP_SESSION_COOKIE)?.value;
       if (existingToken && (await verifySessionToken(existingToken))) {
-        return NextResponse.redirect(new URL("/dashboard", req.url));
+        return NextResponse.redirect(buildPublicUrl(req, "/dashboard"));
       }
     }
     return NextResponse.next();
@@ -44,7 +60,7 @@ export async function middleware(req: NextRequest) {
     );
   }
 
-  const loginUrl = new URL("/login", req.url);
+  const loginUrl = buildPublicUrl(req, "/login");
   const nextTarget = `${pathname}${search}`;
   if (nextTarget && nextTarget !== "/") {
     loginUrl.searchParams.set("next", nextTarget);
