@@ -362,7 +362,7 @@ export default function OrderDetailPage() {
                     return (
                       <tr key={it.id}>
                         <td className="px-4 py-3 font-semibold text-ink">
-                          {it.bedsheetType} — {it.bedSize.replace("_", " ")}
+                          {it.bedsheetType} - {it.bedSize.replace("_", " ")}
                         </td>
                         <td className="px-4 py-3 text-muted">
                           <div className="flex items-center gap-2.5">
@@ -514,7 +514,7 @@ export default function OrderDetailPage() {
                       )}
                     </div>
                     <div className="text-right text-muted">
-                      <div>{ev.dateTime ? formatDateTime(ev.dateTime) : "—"}</div>
+                      <div>{ev.dateTime ? formatDateTime(ev.dateTime) : "-"}</div>
                       <div>{ev.dateTimeAgo}</div>
                     </div>
                   </div>
@@ -601,7 +601,7 @@ export default function OrderDetailPage() {
                   : order.orderStatus === "RETURNED"
                     ? "Returned"
                     : "Cancelled"}{" "}
-                order — Courier charge ({formatLKR(order.deliveryCharge)})
+                order - Courier charge ({formatLKR(order.deliveryCharge)})
                 deducted as loss from profit &amp; Main Ledger.
               </div>
             )}

@@ -693,7 +693,7 @@ export default function FinancePage() {
                         <td className="py-2.5 text-right font-mono text-terracotta">
                           {row.gatewayFees > 0
                             ? `-${formatLKR(row.gatewayFees)}`
-                            : "—"}
+                            : "-"}
                         </td>
                         <td className="py-2.5 text-right font-mono font-bold text-emerald-700">
                           {formatLKR(row.netAfterFee)}
@@ -959,10 +959,10 @@ export default function FinancePage() {
                             <Badge tone="slate">{row.paymentChannel}</Badge>
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-semibold text-terracotta whitespace-nowrap">
-                            {row.debit > 0 ? formatLKR(row.debit) : "—"}
+                            {row.debit > 0 ? formatLKR(row.debit) : "-"}
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-700 whitespace-nowrap">
-                            {row.credit > 0 ? formatLKR(row.credit) : "—"}
+                            {row.credit > 0 ? formatLKR(row.credit) : "-"}
                           </td>
                           <td className="px-4 py-3 text-right font-mono font-bold text-ink whitespace-nowrap">
                             {formatLKR(row.runningBalance)}
@@ -1353,8 +1353,8 @@ export default function FinancePage() {
                     }
                     className="erp-input"
                   >
-                    <option value="expense">Debit — Expense (-)</option>
-                    <option value="income">Credit — Income (+)</option>
+                    <option value="expense">Debit - Expense (-)</option>
+                    <option value="income">Credit - Income (+)</option>
                   </select>
                 </div>
                 <div>

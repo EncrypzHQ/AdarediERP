@@ -617,7 +617,7 @@ export default function DesignCollectionsAdminPage() {
               <input
                 value={designName}
                 onChange={(e) => setDesignName(e.target.value)}
-                placeholder="Optional — leave blank to use Design Code only (e.g. Ocean Teal Tiger Cubs)"
+                placeholder="Optional - leave blank to use Design Code only (e.g. Ocean Teal Tiger Cubs)"
                 className="erp-input"
               />
             </div>

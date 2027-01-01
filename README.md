@@ -1,4 +1,4 @@
-# ADAREDI.COM — Orders & Profit Hub
+# ADAREDI.COM - Orders & Profit Hub
 
 Full-stack TypeScript order & profit management system for **[adaredi.com](https://adaredi.com)** (ported from `AdarediSystem`), built with **Next.js 15 (App Router)**, **React 19**, **Tailwind CSS (Dark Mode default + Light toggle)**, and **MySQL / TiDB** with automatic **Local JSON** fallback.
 

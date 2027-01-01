@@ -479,7 +479,7 @@ export async function syncOrderToCurfox(
     const description = existing.items
       .map(
         (it) =>
-          `${it.quantity}x ${it.bedsheetType} ${it.bedSize.replace(/_/g, " ")} — ${it.beddingDesign}`
+          `${it.quantity}x ${it.bedsheetType} ${it.bedSize.replace(/_/g, " ")} - ${it.beddingDesign}`
       )
       .join("; ");
 
@@ -601,7 +601,7 @@ export async function fetchOrderTracking(
     const status = n.status as Record<string, unknown> | undefined;
     const user = n.user as Record<string, unknown> | undefined;
     return {
-      statusName: String(status?.name ?? "—"),
+      statusName: String(status?.name ?? "-"),
       dateTime: typeof n.date_time === "string" ? n.date_time : null,
       dateTimeAgo: String(n.date_time_ago ?? ""),
       userName:
@@ -615,7 +615,7 @@ export async function fetchOrderTracking(
     if (snapshot) {
       applySnapshotToOrder(target, snapshot);
     }
-    if (events.length > 0 && events[0].statusName !== "—") {
+    if (events.length > 0 && events[0].statusName !== "-") {
       target.curfoxSyncStatus = "SYNCED";
       if (!target.curfoxSyncedAt) {
         target.curfoxSyncedAt = new Date().toISOString();

@@ -641,7 +641,7 @@ export async function buildFinanceDashboard(
           accountCode: ACCOUNT_META.courier_delivery.code,
           accountName: `Courier Loss (${statusWord})`,
           category: "courier_delivery",
-          description: `${statusWord} Order ${ref} — Lost Courier Charge (${o.customerName})`,
+          description: `${statusWord} Order ${ref} - Lost Courier Charge (${o.customerName})`,
           reference: ref,
           paymentChannel: cfg.shortLabel,
           paymentMethod: cfg.value,
@@ -679,7 +679,7 @@ export async function buildFinanceDashboard(
         accountCode: "1000",
         accountName: "Advance Payment Received",
         category: "order_sales",
-        description: `Advance Payment — Order ${ref} — ${o.customerName} (${o.district})`,
+        description: `Advance Payment - Order ${ref} - ${o.customerName} (${o.district})`,
         reference: ref,
         paymentChannel: "Advance Paid",
         paymentMethod: cfg.value,
@@ -699,16 +699,16 @@ export async function buildFinanceDashboard(
         sortTs: advPaid > 0 ? `${o.createdAt}-a` : o.createdAt,
         accountCode: isBankTransfer ? "1000" : ACCOUNT_META.order_sales.code,
         accountName: isBankTransfer
-          ? "Bank Transfer — Full Total"
+          ? "Bank Transfer - Full Total"
           : advPaid > 0
             ? "Sales Revenue (COD Balance)"
             : ACCOUNT_META.order_sales.name,
         category: "order_sales",
         description: isBankTransfer
-          ? `Bank Transfer Order ${ref} (Full Total) — ${o.customerName} (${o.district})`
+          ? `Bank Transfer Order ${ref} (Full Total) - ${o.customerName} (${o.district})`
           : advPaid > 0
-            ? `Order ${ref} (COD Balance after LKR ${advPaid} Advance) — ${o.customerName} (${o.district})`
-            : `Order ${ref} — ${o.customerName} (${o.district})`,
+            ? `Order ${ref} (COD Balance after LKR ${advPaid} Advance) - ${o.customerName} (${o.district})`
+            : `Order ${ref} - ${o.customerName} (${o.district})`,
         reference: ref,
         paymentChannel: cfg.shortLabel,
         paymentMethod: cfg.value,
@@ -729,7 +729,7 @@ export async function buildFinanceDashboard(
         accountCode: ACCOUNT_META.gateway_fee.code,
         accountName: ACCOUNT_META.gateway_fee.name,
         category: "gateway_fee",
-        description: `${cfg.shortLabel} Fee (${cfg.feePercentLabel}) — Order ${ref}`,
+        description: `${cfg.shortLabel} Fee (${cfg.feePercentLabel}) - Order ${ref}`,
         reference: ref,
         paymentChannel: cfg.shortLabel,
         paymentMethod: cfg.value,

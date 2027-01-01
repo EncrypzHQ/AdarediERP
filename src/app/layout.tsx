@@ -9,7 +9,7 @@ import "./globals.css";
 import { ErpShell } from "@/components/ErpShell";
 
 export const metadata: Metadata = {
-  title: "ADAREDI.COM — Orders & Profit Hub",
+  title: "ADAREDI.COM - Orders & Profit Hub",
   description:
     "Order management, dynamic profit analytics, pricing rules, and Royal Express (Curfox) courier integration for ADAREDI.COM.",
 };
