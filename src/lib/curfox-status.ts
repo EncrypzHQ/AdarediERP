@@ -64,3 +64,42 @@ export function getCurfoxStatusInfo(input: {
   }
   return { label: "NOT SYNCED", tone: "slate", isLiveCourierStatus: false };
 }
+
+export function isRescheduledOrder(input: {
+  orderStatus?: string | null;
+  curfoxLastStatus?: string | null;
+}): boolean {
+  const status = (input.orderStatus || "ACTIVE").toUpperCase();
+  if (status === "FAILED" || status === "RETURNED" || status === "CANCELLED") {
+    return false;
+  }
+  const live = (input.curfoxLastStatus || "").toUpperCase();
+  if (!live) return false;
+  return (
+    live.includes("RESCHEDULE") ||
+    live.includes("HOLD") ||
+    live.includes("ATTEMPT") ||
+    live.includes("ISSUE")
+  );
+}
+
+export function isFailedOrder(input: {
+  orderStatus?: string | null;
+  curfoxSyncStatus?: CurfoxSyncStatus;
+  curfoxLastStatus?: string | null;
+}): boolean {
+  const status = (input.orderStatus || "ACTIVE").toUpperCase();
+  if (status === "FAILED" || status === "RETURNED" || status === "CANCELLED") {
+    return true;
+  }
+  const live = (input.curfoxLastStatus || "").toUpperCase();
+  if (
+    live.includes("FAILED") ||
+    live.includes("RETURN") ||
+    live.includes("RTO") ||
+    live.includes("CANCEL")
+  ) {
+    return true;
+  }
+  return input.curfoxSyncStatus === "FAILED";
+}

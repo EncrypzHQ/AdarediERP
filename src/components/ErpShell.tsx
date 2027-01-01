@@ -16,12 +16,14 @@ import {
   Database,
   RefreshCw,
   Palette,
+  AlertTriangle,
 } from "lucide-react";
 
 const OPERATIONS_NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutGrid },
   { href: "/orders/new", label: "New Order", icon: PlusCircle },
   { href: "/orders", label: "All Orders", icon: FileText },
+  { href: "/orders/issues", label: "Rescheduled & Failed", icon: AlertTriangle },
   { href: "/designs", label: "Design Collections", icon: Palette },
   { href: "/finance", label: "Finance", icon: Landmark },
 ];
@@ -158,7 +160,9 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
     if (href === "/orders") {
       return (
         pathname === "/orders" ||
-        (pathname.startsWith("/orders/") && pathname !== "/orders/new")
+        (pathname.startsWith("/orders/") &&
+          pathname !== "/orders/new" &&
+          pathname !== "/orders/issues")
       );
     }
     return pathname === href;
