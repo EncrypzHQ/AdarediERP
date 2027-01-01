@@ -19,6 +19,7 @@ import type {
   OrderStatus,
   PricingRule,
   ProductTypeMetric,
+  ShippedSmsStatus,
 } from "@/server/types";
 
 declare global {
@@ -150,6 +151,9 @@ async function ensureMysqlInit(): Promise<Pool> {
           payout_completed TINYINT(1) DEFAULT 0 NOT NULL,
           shipped TINYINT(1) DEFAULT 0 NOT NULL,
           shipped_at TIMESTAMP NULL,
+          shipped_sms_status VARCHAR(20) NULL,
+          shipped_sms_sent_at TIMESTAMP NULL,
+          shipped_sms_message VARCHAR(500) NULL,
           total_selling_price DECIMAL(12,2) DEFAULT 0 NOT NULL,
           gross_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
           net_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
@@ -284,7 +288,7 @@ function mapStorefrontBedSize(
   return "QUEEN";
 }
 
-const CURRENT_ORDERS_SCHEMA_VERSION = 6;
+const CURRENT_ORDERS_SCHEMA_VERSION = 7;
 
 async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (globalThis.__adarediOrdersSchemaVersion === CURRENT_ORDERS_SCHEMA_VERSION) {
@@ -369,6 +373,33 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (advanceCol.length === 0) {
     await pool.query(
       "ALTER TABLE orders ADD COLUMN advance_payment DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER delivery_charge"
+    );
+  }
+
+  const [smsStatusCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'shipped_sms_status'"
+  );
+  if (smsStatusCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN shipped_sms_status VARCHAR(20) NULL AFTER shipped_at"
+    );
+  }
+
+  const [smsSentAtCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'shipped_sms_sent_at'"
+  );
+  if (smsSentAtCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN shipped_sms_sent_at TIMESTAMP NULL AFTER shipped_sms_status"
+    );
+  }
+
+  const [smsMsgCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'shipped_sms_message'"
+  );
+  if (smsMsgCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN shipped_sms_message VARCHAR(500) NULL AFTER shipped_sms_sent_at"
     );
   }
 
@@ -845,6 +876,16 @@ export async function readStore(): Promise<AdarediStoreData> {
         payoutCompleted: Number(r.payout_completed ?? 0) === 1,
         shipped: Number(r.shipped ?? 0) === 1,
         shippedAt: r.shipped_at ? toIso(r.shipped_at) : null,
+        shippedSmsStatus:
+          r.shipped_sms_status === "SENT" || r.shipped_sms_status === "FAILED"
+            ? (String(r.shipped_sms_status) as ShippedSmsStatus)
+            : null,
+        shippedSmsSentAt: r.shipped_sms_sent_at
+          ? toIso(r.shipped_sms_sent_at)
+          : null,
+        shippedSmsMessage: r.shipped_sms_message
+          ? String(r.shipped_sms_message)
+          : null,
         totalSellingPrice: Number(r.total_selling_price),
         grossProfit: Number(r.gross_profit),
         netProfit: Number(r.net_profit),
@@ -937,9 +978,10 @@ export async function mutateStore<T>(
                id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
                address, nearest_city, district, weight, delivery_charge, advance_payment, cod_value, discount,
                payment_method, payment_gateway_fee, order_status, payout_completed, shipped, shipped_at,
+               shipped_sms_status, shipped_sms_sent_at, shipped_sms_message,
                total_selling_price, gross_profit, net_profit, curfox_sync_status,
                curfox_sync_message, curfox_synced_at, curfox_last_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                order_no = VALUES(order_no), created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
                customer_name = VALUES(customer_name), primary_phone = VALUES(primary_phone),
@@ -951,6 +993,9 @@ export async function mutateStore<T>(
                payment_method = VALUES(payment_method), payment_gateway_fee = VALUES(payment_gateway_fee),
                order_status = VALUES(order_status), payout_completed = VALUES(payout_completed),
                shipped = VALUES(shipped), shipped_at = VALUES(shipped_at),
+               shipped_sms_status = VALUES(shipped_sms_status),
+               shipped_sms_sent_at = VALUES(shipped_sms_sent_at),
+               shipped_sms_message = VALUES(shipped_sms_message),
                total_selling_price = VALUES(total_selling_price), gross_profit = VALUES(gross_profit),
                net_profit = VALUES(net_profit), curfox_sync_status = VALUES(curfox_sync_status),
                curfox_sync_message = VALUES(curfox_sync_message), curfox_synced_at = VALUES(curfox_synced_at),
@@ -977,6 +1022,9 @@ export async function mutateStore<T>(
               o.payoutCompleted ? 1 : 0,
               o.shipped ? 1 : 0,
               toMysqlTs(o.shippedAt),
+              o.shippedSmsStatus ?? null,
+              toMysqlTs(o.shippedSmsSentAt),
+              o.shippedSmsMessage ?? null,
               o.totalSellingPrice,
               o.grossProfit,
               o.netProfit,

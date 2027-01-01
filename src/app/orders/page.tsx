@@ -12,6 +12,8 @@ import {
   RefreshCw,
   PackageCheck,
   Package,
+  MessageSquare,
+  Send,
 } from "lucide-react";
 import { formatDateTime, formatLKR } from "@/lib/format";
 import { isPredictableCodPayoutOrder } from "@/lib/cod-payout";
@@ -28,6 +30,7 @@ export default function OrdersListPage() {
     "ALL"
   );
   const [updatingShipId, setUpdatingShipId] = useState<number | null>(null);
+  const [sendingSmsId, setSendingSmsId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncingWebsite, setSyncingWebsite] = useState(false);
   const [syncingCurfox, setSyncingCurfox] = useState(false);
@@ -125,6 +128,40 @@ export default function OrdersListPage() {
       }
     } finally {
       setUpdatingShipId(null);
+    }
+  };
+
+  const handleSendShippedSms = async (order: CustomerOrder) => {
+    if (sendingSmsId !== null) return;
+    const ref = order.orderNo || order.waybillNo || `#${order.id}`;
+    if (
+      order.shippedSmsStatus === "SENT" &&
+      !window.confirm(
+        `Shipped SMS was already sent to ${order.customerName} (${order.primaryPhone}) for order ${ref}. Resend SMS?`
+      )
+    ) {
+      return;
+    }
+
+    setSendingSmsId(order.id);
+    setSyncMessage(null);
+    try {
+      const res = await fetch(`/api/orders/${order.id}/sms/shipped`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      await load();
+      if (res.ok && data.smsSent) {
+        setSyncMessage(
+          `Shipped SMS sent for order ${ref} (${data.order?.shippedSmsMessage || order.primaryPhone}).`
+        );
+      } else {
+        setSyncMessage(
+          `Failed to send Shipped SMS for order ${ref}: ${data.smsError || data.error || "Check Text.lk configuration"}`
+        );
+      }
+    } finally {
+      setSendingSmsId(null);
     }
   };
 
@@ -239,7 +276,7 @@ export default function OrdersListPage() {
             </div>
             <div className="text-[11px] text-sage font-medium mt-0.5">
               {shipFilter === "UNSHIPPED"
-                ? "Showing unshipped only — click to show all"
+                ? "Showing unshipped only - click to show all"
                 : "Click to filter unshipped orders"}
             </div>
           </div>
@@ -436,6 +473,49 @@ export default function OrdersListPage() {
                                     ? "Saving..."
                                     : "Mark as Shipped"}
                                 </button>
+                              ) : null}
+                              {o.shippedSmsStatus === "SENT" ? (
+                                <>
+                                  <Badge tone="blue">
+                                    <MessageSquare className="w-3 h-3 mr-1" />
+                                    SMS Sent
+                                  </Badge>
+                                  <button
+                                    type="button"
+                                    disabled={sendingSmsId === o.id}
+                                    onClick={() => handleSendShippedSms(o)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border border-sand bg-cream hover:bg-oat text-muted hover:text-ink disabled:opacity-50 transition"
+                                    title="Resend Shipped SMS to customer"
+                                  >
+                                    <Send className="w-2.5 h-2.5" />
+                                    {sendingSmsId === o.id
+                                      ? "Sending..."
+                                      : "Resend SMS"}
+                                  </button>
+                                </>
+                              ) : (o.orderStatus || "ACTIVE") === "ACTIVE" ? (
+                                <>
+                                  {o.shippedSmsStatus === "FAILED" && (
+                                    <Badge tone="rose">
+                                      <MessageSquare className="w-3 h-3 mr-1" />
+                                      SMS Failed
+                                    </Badge>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={sendingSmsId === o.id}
+                                    onClick={() => handleSendShippedSms(o)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-sage/50 bg-sage-light/30 text-sage hover:bg-sage hover:text-white disabled:opacity-50 transition"
+                                    title={`Send Shipped SMS to ${o.primaryPhone}`}
+                                  >
+                                    <Send className="w-3 h-3" />
+                                    {sendingSmsId === o.id
+                                      ? "Sending..."
+                                      : o.shippedSmsStatus === "FAILED"
+                                        ? "Retry Shipped SMS"
+                                        : "Send Shipped SMS"}
+                                  </button>
+                                </>
                               ) : null}
                               {o.paymentMethod === "cod" &&
                                 o.payoutCompleted && (

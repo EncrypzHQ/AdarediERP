@@ -7,6 +7,8 @@ export type BedSize = "SINGLE" | "DOUBLE" | "QUEEN" | "KING" | "SUPER_KING";
 
 export type CurfoxSyncStatus = "NOT_SYNCED" | "SYNCED" | "FAILED";
 
+export type ShippedSmsStatus = "SENT" | "FAILED";
+
 export type OrderStatus = "ACTIVE" | "RETURNED" | "CANCELLED" | "FAILED";
 
 export interface OrderItem {
@@ -45,6 +47,9 @@ export interface CustomerOrder {
   payoutCompleted: boolean;
   shipped: boolean;
   shippedAt?: string | null;
+  shippedSmsStatus?: ShippedSmsStatus | null;
+  shippedSmsSentAt?: string | null;
+  shippedSmsMessage?: string | null;
   totalSellingPrice: number;
   grossProfit: number;
   netProfit: number;

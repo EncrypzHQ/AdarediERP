@@ -11,6 +11,8 @@ import {
   RefreshCw,
   MapPin,
   Phone,
+  MessageSquare,
+  Send,
 } from "lucide-react";
 import { getCurfoxStatusInfo } from "@/lib/curfox-status";
 import {
@@ -40,6 +42,25 @@ export default function OrderDetailPage() {
   const [syncing, setSyncing] = useState(false);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [smsDraft, setSmsDraft] = useState("");
+  const [smsSenderId, setSmsSenderId] = useState("ADAREDI.COM");
+  const [smsRecipient, setSmsRecipient] = useState<string | null>(null);
+  const [sendingSms, setSendingSms] = useState(false);
+  const [smsFeedback, setSmsFeedback] = useState<string | null>(null);
+
+  const loadSmsPreview = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/orders/${id}/sms/shipped`);
+      if (res.ok) {
+        const info = await res.json();
+        setSmsDraft(String(info.previewMessage || ""));
+        if (info.senderId) setSmsSenderId(String(info.senderId));
+        setSmsRecipient(info.recipient ? String(info.recipient) : null);
+      }
+    } catch {
+      // ignore preview error
+    }
+  }, [id]);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/orders/${id}`);
@@ -52,13 +73,15 @@ export default function OrderDetailPage() {
 
   useEffect(() => {
     load();
+    loadSmsPreview();
     fetch("/api/designs")
       .then((r) => r.json())
       .then((list) =>
         setCatalogDesigns(Array.isArray(list) ? (list as CatalogDesign[]) : [])
       )
       .catch(() => {});
-  }, [load]);
+    loadSmsPreview();
+  }, [load, loadSmsPreview]);
 
   const handleSaveWaybill = async () => {
     if (!order) return null;
@@ -183,6 +206,43 @@ export default function OrderDetailPage() {
     }
   };
 
+  const handleSendShippedSms = async (confirmOnResend = false) => {
+    if (!order || sendingSms) return;
+    if (
+      confirmOnResend &&
+      order.shippedSmsStatus === "SENT" &&
+      !window.confirm(
+        `Shipped SMS was already sent to ${order.customerName} (${order.primaryPhone}). Resend SMS?`
+      )
+    ) {
+      return;
+    }
+    setSendingSms(true);
+    setSmsFeedback(null);
+    try {
+      const res = await fetch(`/api/orders/${order.id}/sms/shipped`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: smsDraft.trim() || undefined }),
+      });
+      const data = await res.json();
+      if (data.order) {
+        setOrder(data.order as CustomerOrder);
+      }
+      if (res.ok && data.smsSent) {
+        setSmsFeedback(
+          `SMS sent successfully (${data.order?.shippedSmsMessage || order.primaryPhone}).`
+        );
+      } else {
+        setSmsFeedback(
+          `SMS failed: ${data.smsError || data.error || "Could not send SMS"}`
+        );
+      }
+    } finally {
+      setSendingSms(false);
+    }
+  };
+
   const handlePayoutComplete = async () => {
     if (!order) return;
     const res = await fetch(`/api/orders/${order.id}`, {
@@ -235,6 +295,18 @@ export default function OrderDetailPage() {
                 </Badge>
               );
             })()}
+            {order.shippedSmsStatus === "SENT" && (
+              <Badge tone="blue">
+                <MessageSquare className="w-3 h-3 mr-1" />
+                Shipped SMS Sent
+              </Badge>
+            )}
+            {order.shippedSmsStatus === "FAILED" && (
+              <Badge tone="rose">
+                <MessageSquare className="w-3 h-3 mr-1" />
+                Shipped SMS Failed
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-muted mt-0.5">
             Created {formatDateTime(order.createdAt)} • ERP ID #{order.id}
@@ -264,6 +336,21 @@ export default function OrderDetailPage() {
                 </Badge>
               </button>
             ))}
+          {(order.orderStatus || "ACTIVE") === "ACTIVE" && (
+            <button
+              type="button"
+              onClick={() => handleSendShippedSms(true)}
+              disabled={sendingSms}
+              className="erp-btn-secondary text-xs py-1.5 border-sage/40 text-sage hover:bg-sage-light/30"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {sendingSms
+                ? "Sending SMS..."
+                : order.shippedSmsStatus === "SENT"
+                  ? "Resend Shipped SMS"
+                  : "Send Shipped SMS"}
+            </button>
+          )}
           {order.paymentMethod === "cod" &&
             (order.orderStatus || "ACTIVE") === "ACTIVE" &&
             (!order.payoutCompleted ? (
@@ -552,6 +639,89 @@ export default function OrderDetailPage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* Customer Shipped SMS Notification (Text.lk) */}
+          <div className="erp-card p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-sage" />
+                <div>
+                  <h2 className="text-base font-bold text-ink">
+                    Customer Shipped SMS (Text.lk)
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Send an Order Shipped SMS manually to the customer primary
+                    phone
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSendShippedSms(true)}
+                disabled={sendingSms}
+                className="erp-btn-primary text-xs"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {sendingSms
+                  ? "Sending SMS..."
+                  : order.shippedSmsStatus === "SENT"
+                    ? "Resend Shipped SMS"
+                    : "Send Shipped SMS"}
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-oat border border-sand flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-muted font-semibold">Recipient:</span>
+                <span className="font-mono font-bold text-ink">
+                  {smsRecipient || order.primaryPhone}
+                </span>
+                <span className="text-muted">from</span>
+                <Badge tone="slate">{smsSenderId}</Badge>
+                {order.shippedSmsStatus === "SENT" ? (
+                  <Badge tone="emerald">SMS Sent</Badge>
+                ) : order.shippedSmsStatus === "FAILED" ? (
+                  <Badge tone="rose">SMS Failed</Badge>
+                ) : (
+                  <Badge tone="slate">Not Sent Yet</Badge>
+                )}
+              </div>
+              {order.shippedSmsSentAt && (
+                <span className="text-[11px] text-muted">
+                  Sent {formatDateTime(order.shippedSmsSentAt)}
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-ink">
+                  Shipped SMS Message
+                </label>
+                <span className="text-[11px] text-muted font-mono">
+                  {smsDraft.length} chars (
+                  {Math.max(1, Math.ceil(smsDraft.length / 160))} SMS)
+                </span>
+              </div>
+              <textarea
+                rows={3}
+                value={smsDraft}
+                onChange={(e) => setSmsDraft(e.target.value)}
+                className="erp-input text-xs"
+              />
+            </div>
+
+            {order.shippedSmsMessage && (
+              <div className="text-xs p-3 rounded-xl bg-oat border border-sand text-ink">
+                {order.shippedSmsMessage}
+              </div>
+            )}
+            {smsFeedback && (
+              <div className="text-xs p-3 rounded-xl bg-sage-light/30 border border-sage/30 text-ink">
+                {smsFeedback}
               </div>
             )}
           </div>
