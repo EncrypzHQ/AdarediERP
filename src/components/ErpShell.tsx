@@ -397,10 +397,29 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 lg:pl-64 pt-14 lg:pt-0 min-w-0">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
+      <main className="flex-1 lg:pl-64 pt-14 lg:pt-0 min-w-0 flex flex-col min-h-screen">
+        <div className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
           {children}
         </div>
+        <footer className="w-full border-t border-sand/80 bg-cream/60 mt-auto">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-muted">
+            <div>
+              © {new Date().getFullYear()}{" "}
+              <span className="font-semibold text-ink">adaredi.com</span>
+            </div>
+            <div>
+              Developed by{" "}
+              <a
+                href="https://encrypz.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-sage hover:underline"
+              >
+                Encrypz HQ
+              </a>
+            </div>
+          </div>
+        </footer>
       </main>
     </div>
   );
