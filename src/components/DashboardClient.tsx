@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
   Layers,
   Truck,
+  Package,
 } from "lucide-react";
 import { getCurfoxStatusInfo } from "@/lib/curfox-status";
 import { formatDate, formatLKR } from "@/lib/format";
@@ -198,6 +199,29 @@ export function DashboardClient() {
             <span>Discounts: {formatLKR(data.totalDiscount)}</span>
           </div>
         </div>
+      </div>
+
+      {/* Unshipped Orders & Bedsheets to Send */}
+      <div className="erp-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-sage/30">
+        <div className="flex items-center gap-3">
+          <span className="p-2.5 rounded-xl bg-amber-50 text-amber-700 shrink-0">
+            <Package className="w-5 h-5" />
+          </span>
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Unshipped Dispatch Queue
+            </div>
+            <div className="text-sm sm:text-base font-bold text-ink mt-0.5">
+              <span className="text-sage">{data.unshippedOrdersCount} Orders</span>{" "}
+              to ship •{" "}
+              <span className="text-sage">{data.unshippedBedsheetQty} Bedsheets</span>{" "}
+              to send
+            </div>
+          </div>
+        </div>
+        <Link href="/orders" className="erp-btn-primary text-xs shrink-0">
+          Manage &amp; Mark Shipped →
+        </Link>
       </div>
 
       {/* Predictable COD Payout & Bi-Weekly Friday Schedule */}

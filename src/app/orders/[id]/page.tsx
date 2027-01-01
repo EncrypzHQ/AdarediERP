@@ -171,6 +171,18 @@ export default function OrderDetailPage() {
     }
   };
 
+  const handleToggleShipped = async () => {
+    if (!order) return;
+    const res = await fetch(`/api/orders/${order.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shipped: !order.shipped }),
+    });
+    if (res.ok) {
+      setOrder(await res.json());
+    }
+  };
+
   const handlePayoutComplete = async () => {
     if (!order) return;
     const res = await fetch(`/api/orders/${order.id}`, {
@@ -231,6 +243,27 @@ export default function OrderDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {(order.orderStatus || "ACTIVE") === "ACTIVE" &&
+            (!order.shipped ? (
+              <button
+                type="button"
+                onClick={handleToggleShipped}
+                className="erp-btn-primary text-xs py-1.5"
+              >
+                Mark as Shipped
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleToggleShipped}
+                title="Click to unmark shipped"
+              >
+                <Badge tone="emerald">
+                  Shipped
+                  {order.shippedAt ? ` • ${formatDateTime(order.shippedAt)}` : ""}
+                </Badge>
+              </button>
+            ))}
           {order.paymentMethod === "cod" &&
             (order.orderStatus || "ACTIVE") === "ACTIVE" &&
             (!order.payoutCompleted ? (

@@ -137,6 +137,8 @@ export async function POST(req: NextRequest) {
             paymentMethod === "payhere" ||
             paymentMethod === "payable" ||
             (paymentMethod === "cod" && resolvedCod === 0 && advancePayment > 0),
+          shipped: false,
+          shippedAt: null,
           totalSellingPrice: totals.totalSellingPrice,
           grossProfit: totals.grossProfit,
           netProfit: totals.netProfit,

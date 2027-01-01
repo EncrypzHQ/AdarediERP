@@ -187,6 +187,7 @@ export async function PATCH(
       orderNo?: string | null;
       orderStatus?: OrderStatus;
       payoutCompleted?: boolean;
+      shipped?: boolean;
     };
     const nextWaybill =
       body.waybillNo !== undefined ? String(body.waybillNo).trim() : undefined;
@@ -247,6 +248,10 @@ export async function PATCH(
       }
       if (typeof body.payoutCompleted === "boolean") {
         ord.payoutCompleted = body.payoutCompleted;
+      }
+      if (typeof body.shipped === "boolean") {
+        ord.shipped = body.shipped;
+        ord.shippedAt = body.shipped ? new Date().toISOString() : null;
       }
       return ord;
     });

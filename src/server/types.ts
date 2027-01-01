@@ -43,6 +43,8 @@ export interface CustomerOrder {
   paymentGatewayFee: number;
   orderStatus: OrderStatus;
   payoutCompleted: boolean;
+  shipped: boolean;
+  shippedAt?: string | null;
   totalSellingPrice: number;
   grossProfit: number;
   netProfit: number;
@@ -151,6 +153,8 @@ export interface DashboardView {
   totalCod: number;
   avgOrderValue: number;
   avgNetProfit: number;
+  unshippedOrdersCount: number;
+  unshippedBedsheetQty: number;
   dailyTrend: DailyMetric[];
   currentMonthOrders: number;
   currentMonthItems: number;

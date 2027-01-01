@@ -148,6 +148,8 @@ async function ensureMysqlInit(): Promise<Pool> {
           payment_gateway_fee DECIMAL(12,2) DEFAULT 0 NOT NULL,
           order_status VARCHAR(20) DEFAULT 'ACTIVE' NOT NULL,
           payout_completed TINYINT(1) DEFAULT 0 NOT NULL,
+          shipped TINYINT(1) DEFAULT 0 NOT NULL,
+          shipped_at TIMESTAMP NULL,
           total_selling_price DECIMAL(12,2) DEFAULT 0 NOT NULL,
           gross_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
           net_profit DECIMAL(12,2) DEFAULT 0 NOT NULL,
@@ -282,7 +284,7 @@ function mapStorefrontBedSize(
   return "QUEEN";
 }
 
-const CURRENT_ORDERS_SCHEMA_VERSION = 5;
+const CURRENT_ORDERS_SCHEMA_VERSION = 6;
 
 async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (globalThis.__adarediOrdersSchemaVersion === CURRENT_ORDERS_SCHEMA_VERSION) {
@@ -340,6 +342,24 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (payoutCol.length === 0) {
     await pool.query(
       "ALTER TABLE orders ADD COLUMN payout_completed TINYINT(1) NOT NULL DEFAULT 0 AFTER order_status"
+    );
+  }
+
+  const [shippedCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'shipped'"
+  );
+  if (shippedCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN shipped TINYINT(1) NOT NULL DEFAULT 0 AFTER payout_completed"
+    );
+  }
+
+  const [shippedAtCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'shipped_at'"
+  );
+  if (shippedAtCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN shipped_at TIMESTAMP NULL AFTER shipped"
     );
   }
 
@@ -663,14 +683,16 @@ export async function syncStorefrontOrders(options?: {
           paymentMethod === "payable"
             ? 1
             : 0;
+        const sfShipped =
+          rawSfStatus === "shipped" || rawSfStatus === "delivered" ? 1 : 0;
         await conn.query(
           `INSERT INTO orders (
              id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
              address, nearest_city, district, weight, delivery_charge, advance_payment, cod_value, discount,
-             payment_method, payment_gateway_fee, order_status, payout_completed,
+             payment_method, payment_gateway_fee, order_status, payout_completed, shipped, shipped_at,
              total_selling_price, gross_profit, net_profit, curfox_sync_status,
              curfox_sync_message, curfox_synced_at, curfox_last_status
-           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
+           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
           [
             erpOrderId,
             orderNo,
@@ -687,6 +709,8 @@ export async function syncStorefrontOrders(options?: {
             totals.paymentGatewayFee,
             orderStatus,
             payoutCompleted,
+            sfShipped,
+            sfShipped ? createdAtTs : null,
             totals.totalSellingPrice,
             totals.grossProfit,
             totals.netProfit,
@@ -819,6 +843,8 @@ export async function readStore(): Promise<AdarediStoreData> {
             : "ACTIVE"
         ) as OrderStatus,
         payoutCompleted: Number(r.payout_completed ?? 0) === 1,
+        shipped: Number(r.shipped ?? 0) === 1,
+        shippedAt: r.shipped_at ? toIso(r.shipped_at) : null,
         totalSellingPrice: Number(r.total_selling_price),
         grossProfit: Number(r.gross_profit),
         netProfit: Number(r.net_profit),
@@ -910,10 +936,10 @@ export async function mutateStore<T>(
             `INSERT INTO orders (
                id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
                address, nearest_city, district, weight, delivery_charge, advance_payment, cod_value, discount,
-               payment_method, payment_gateway_fee, order_status, payout_completed,
+               payment_method, payment_gateway_fee, order_status, payout_completed, shipped, shipped_at,
                total_selling_price, gross_profit, net_profit, curfox_sync_status,
                curfox_sync_message, curfox_synced_at, curfox_last_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                order_no = VALUES(order_no), created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
                customer_name = VALUES(customer_name), primary_phone = VALUES(primary_phone),
@@ -924,6 +950,7 @@ export async function mutateStore<T>(
                cod_value = VALUES(cod_value), discount = VALUES(discount),
                payment_method = VALUES(payment_method), payment_gateway_fee = VALUES(payment_gateway_fee),
                order_status = VALUES(order_status), payout_completed = VALUES(payout_completed),
+               shipped = VALUES(shipped), shipped_at = VALUES(shipped_at),
                total_selling_price = VALUES(total_selling_price), gross_profit = VALUES(gross_profit),
                net_profit = VALUES(net_profit), curfox_sync_status = VALUES(curfox_sync_status),
                curfox_sync_message = VALUES(curfox_sync_message), curfox_synced_at = VALUES(curfox_synced_at),
@@ -948,6 +975,8 @@ export async function mutateStore<T>(
               o.paymentGatewayFee ?? 0,
               o.orderStatus ?? "ACTIVE",
               o.payoutCompleted ? 1 : 0,
+              o.shipped ? 1 : 0,
+              toMysqlTs(o.shippedAt),
               o.totalSellingPrice,
               o.grossProfit,
               o.netProfit,
@@ -1162,9 +1191,20 @@ export async function buildDashboardView(periodDays: number): Promise<DashboardV
   const monthTypes = groupTypes(monthOrders);
   const monthSizes = groupBedSizes(monthOrders);
 
+  const unshippedActive = store.orders.filter(
+    (o) => (o.orderStatus || "ACTIVE") === "ACTIVE" && !o.shipped
+  );
+  const unshippedOrdersCount = unshippedActive.length;
+  const unshippedBedsheetQty = unshippedActive.reduce(
+    (sum, o) => sum + o.items.reduce((s, it) => s + it.quantity, 0),
+    0
+  );
+
   return {
     periodDays,
     ...summary,
+    unshippedOrdersCount,
+    unshippedBedsheetQty,
     dailyTrend,
     currentMonthOrders: monthSum.totalOrders,
     currentMonthItems: monthSum.totalItems,

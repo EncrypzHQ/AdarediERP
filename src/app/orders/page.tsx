@@ -10,6 +10,8 @@ import {
   Trash2,
   Truck,
   RefreshCw,
+  PackageCheck,
+  Package,
 } from "lucide-react";
 import { formatDateTime, formatLKR } from "@/lib/format";
 import { isPredictableCodPayoutOrder } from "@/lib/cod-payout";
@@ -22,6 +24,10 @@ export default function OrdersListPage() {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [search, setSearch] = useState("");
   const [syncFilter, setSyncFilter] = useState<string>("ALL");
+  const [shipFilter, setShipFilter] = useState<"ALL" | "UNSHIPPED" | "SHIPPED">(
+    "ALL"
+  );
+  const [updatingShipId, setUpdatingShipId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncingWebsite, setSyncingWebsite] = useState(false);
   const [syncingCurfox, setSyncingCurfox] = useState(false);
@@ -105,6 +111,23 @@ export default function OrdersListPage() {
     }
   };
 
+  const handleToggleShipped = async (order: CustomerOrder) => {
+    setUpdatingShipId(order.id);
+    try {
+      const res = await fetch(`/api/orders/${order.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shipped: !order.shipped }),
+      });
+      if (res.ok) {
+        await load();
+        window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+      }
+    } finally {
+      setUpdatingShipId(null);
+    }
+  };
+
   const handleDelete = async (order: CustomerOrder) => {
     const label = order.orderNo || order.waybillNo || `#${order.id}`;
     if (
@@ -118,9 +141,26 @@ export default function OrdersListPage() {
     if (res.ok) load();
   };
 
+  const unshippedActiveOrders = orders.filter(
+    (o) => (o.orderStatus || "ACTIVE") === "ACTIVE" && !o.shipped
+  );
+  const unshippedOrdersCount = unshippedActiveOrders.length;
+  const unshippedBedsheetQty = unshippedActiveOrders.reduce(
+    (sum, o) => sum + o.items.reduce((s, it) => s + it.quantity, 0),
+    0
+  );
+  const unshippedPillowcaseQty = unshippedActiveOrders.reduce(
+    (sum, o) => sum + o.items.reduce((s, it) => s + it.pillowcaseQuantity, 0),
+    0
+  );
+
   const q = search.trim().toLowerCase();
   const visible = orders.filter((o) => {
     if (syncFilter !== "ALL" && o.curfoxSyncStatus !== syncFilter) return false;
+    if (shipFilter === "UNSHIPPED" && (o.shipped || (o.orderStatus || "ACTIVE") !== "ACTIVE")) {
+      return false;
+    }
+    if (shipFilter === "SHIPPED" && !o.shipped) return false;
     if (!q) return true;
     return (
       (o.orderNo || "").toLowerCase().includes(q) ||
@@ -184,8 +224,52 @@ export default function OrdersListPage() {
         </div>
       )}
 
+      {/* Unshipped Dispatch Queue Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div
+          onClick={() => setShipFilter(shipFilter === "UNSHIPPED" ? "ALL" : "UNSHIPPED")}
+          className="erp-card p-4 flex items-center justify-between cursor-pointer hover:border-sage/50 transition"
+        >
+          <div>
+            <div className="text-xs font-medium text-muted">
+              Total Orders to Ship (Unshipped)
+            </div>
+            <div className="text-2xl font-bold text-ink mt-1">
+              {unshippedOrdersCount} Orders
+            </div>
+            <div className="text-[11px] text-sage font-medium mt-0.5">
+              {shipFilter === "UNSHIPPED"
+                ? "Showing unshipped only — click to show all"
+                : "Click to filter unshipped orders"}
+            </div>
+          </div>
+          <span className="p-3 rounded-xl bg-amber-50 text-amber-700">
+            <Package className="w-5 h-5" />
+          </span>
+        </div>
+
+        <div className="erp-card p-4 flex items-center justify-between">
+          <div>
+            <div className="text-xs font-medium text-muted">
+              Total Qty of Bedsheets to Send
+            </div>
+            <div className="text-2xl font-bold text-ink mt-1">
+              {unshippedBedsheetQty} Bedsheets
+            </div>
+            <div className="text-[11px] text-muted mt-0.5">
+              {unshippedPillowcaseQty > 0
+                ? `+ ${unshippedPillowcaseQty} extra pillowcase(s) across ${unshippedOrdersCount} unshipped order(s)`
+                : `Across ${unshippedOrdersCount} active unshipped order(s)`}
+            </div>
+          </div>
+          <span className="p-3 rounded-xl bg-sage-light text-sage">
+            <PackageCheck className="w-5 h-5" />
+          </span>
+        </div>
+      </div>
+
       {/* Filters */}
-      <div className="erp-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="erp-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search className="w-3.5 h-3.5 text-stone absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -195,7 +279,27 @@ export default function OrdersListPage() {
             className="erp-input pl-8 py-1.5 text-xs"
           />
         </div>
-        <div className="flex items-center gap-1.5 bg-oat p-1 rounded-xl w-fit">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-oat p-1 rounded-xl w-fit">
+            {(["ALL", "UNSHIPPED", "SHIPPED"] as const).map((st) => (
+              <button
+                key={st}
+                onClick={() => setShipFilter(st)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  shipFilter === st
+                    ? "bg-sage text-white"
+                    : "text-muted hover:text-ink"
+                }`}
+              >
+                {st === "ALL"
+                  ? "All Dispatch"
+                  : st === "UNSHIPPED"
+                    ? `To Ship (${unshippedOrdersCount})`
+                    : "Shipped"}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 bg-oat p-1 rounded-xl w-fit">
           {["ALL", "SYNCED", "NOT_SYNCED", "FAILED"].map((st) => (
             <button
               key={st}
@@ -209,6 +313,7 @@ export default function OrdersListPage() {
               {st.replace("_", " ")}
             </button>
           ))}
+          </div>
         </div>
       </div>
 
@@ -307,6 +412,31 @@ export default function OrdersListPage() {
                                   Predictable COD Payout
                                 </Badge>
                               )}
+                              {o.shipped ? (
+                                <button
+                                  type="button"
+                                  disabled={updatingShipId === o.id}
+                                  onClick={() => handleToggleShipped(o)}
+                                  title="Click to unmark shipped"
+                                >
+                                  <Badge tone="emerald">
+                                    <PackageCheck className="w-3 h-3 mr-1" />
+                                    Shipped
+                                  </Badge>
+                                </button>
+                              ) : (o.orderStatus || "ACTIVE") === "ACTIVE" ? (
+                                <button
+                                  type="button"
+                                  disabled={updatingShipId === o.id}
+                                  onClick={() => handleToggleShipped(o)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sage text-white hover:bg-sage-dark disabled:opacity-50 transition"
+                                >
+                                  <PackageCheck className="w-3 h-3" />
+                                  {updatingShipId === o.id
+                                    ? "Saving..."
+                                    : "Mark as Shipped"}
+                                </button>
+                              ) : null}
                               {o.paymentMethod === "cod" &&
                                 o.payoutCompleted && (
                                   <Badge tone="slate">Payout Settled</Badge>
