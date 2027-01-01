@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { formatDateTime, formatLKR } from "@/lib/format";
+import { isPredictableCodPayoutOrder } from "@/lib/cod-payout";
 import { getCurfoxStatusInfo } from "@/lib/curfox-status";
 import { getPaymentMethodConfig } from "@/lib/payment";
 import { Badge } from "@/components/ui/Badge";
@@ -293,12 +294,24 @@ export default function OrdersListPage() {
                     <td className="px-4 py-3">
                       {(() => {
                         const cf = getCurfoxStatusInfo(o);
+                        const isPredictable = isPredictableCodPayoutOrder(o);
                         return (
                           <div className="space-y-1">
-                            <Badge tone={cf.tone}>
-                              <Truck className="w-3 h-3 mr-1 shrink-0" />
-                              {cf.label}
-                            </Badge>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Badge tone={cf.tone}>
+                                <Truck className="w-3 h-3 mr-1 shrink-0" />
+                                {cf.label}
+                              </Badge>
+                              {isPredictable && (
+                                <Badge tone="emerald">
+                                  Predictable COD Payout
+                                </Badge>
+                              )}
+                              {o.paymentMethod === "cod" &&
+                                o.payoutCompleted && (
+                                  <Badge tone="slate">Payout Settled</Badge>
+                                )}
+                            </div>
                             {o.waybillNo && (
                               <div className="text-[11px] font-mono text-muted">
                                 {o.waybillNo}
@@ -319,6 +332,11 @@ export default function OrdersListPage() {
                         {getPaymentMethodConfig(o.paymentMethod).shortLabel} • COD:{" "}
                         {formatLKR(o.codValue)}
                       </div>
+                      {(o.advancePayment ?? 0) > 0 && (
+                        <div className="text-[11px] text-sage font-semibold">
+                          Adv Paid: {formatLKR(o.advancePayment)}
+                        </div>
+                      )}
                     </td>
                     <td
                       className={`px-4 py-3 text-right font-mono font-bold ${

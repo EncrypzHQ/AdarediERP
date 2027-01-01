@@ -1,3 +1,4 @@
+import { isCourierDeliveredStatus } from "@/lib/cod-payout";
 import type { CurfoxSyncStatus } from "@/server/types";
 
 export type BadgeTone =
@@ -20,7 +21,7 @@ export function getCurfoxStatusInfo(input: {
   const live = (input.curfoxLastStatus || "").trim();
   if (live) {
     const upper = live.toUpperCase();
-    if (upper.includes("DELIVERED")) {
+    if (isCourierDeliveredStatus(live)) {
       return { label: live, tone: "emerald", isLiveCourierStatus: true };
     }
     if (

@@ -23,7 +23,8 @@ export const orderRequestSchema = z.object({
   weight: z.coerce.number().min(0).optional().nullable(),
   createdAt: z.string().optional().nullable(),
   deliveryCharge: z.coerce.number().min(0).default(0),
-  codValue: z.coerce.number().min(0).default(0),
+  advancePayment: z.coerce.number().min(0).optional().default(0),
+  codValue: z.coerce.number().min(0).optional(),
   discount: z.coerce.number().min(0).default(0),
   paymentMethod: z.enum(PAYMENT_METHOD_VALUES).optional().default("cod"),
   orderStatus: z

@@ -74,9 +74,25 @@ export function OrderFormClient({
   const [discount, setDiscount] = useState(
     existingOrder ? String(existingOrder.discount) : "0"
   );
-  const [codValue, setCodValue] = useState(
-    existingOrder ? String(existingOrder.codValue) : ""
+  const [advancePayment, setAdvancePayment] = useState(
+    existingOrder ? String(existingOrder.advancePayment ?? 0) : "0"
   );
+  const [codValue, setCodValue] = useState(() => {
+    if (!existingOrder) return "";
+    const cfg = getPaymentMethodConfig(existingOrder.paymentMethod ?? "cod");
+    const expected = cfg.isPrepaid
+      ? 0
+      : Math.max(
+          0,
+          existingOrder.totalSellingPrice -
+            existingOrder.discount +
+            existingOrder.deliveryCharge -
+            (existingOrder.advancePayment ?? 0)
+        );
+    return Math.abs(existingOrder.codValue - expected) > 0.01
+      ? String(existingOrder.codValue)
+      : "";
+  });
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     existingOrder?.paymentMethod ?? "cod"
   );
@@ -159,6 +175,7 @@ export function OrderFormClient({
 
     const disc = Math.max(0, Number(discount) || 0);
     const deliv = Math.max(0, Number(deliveryCharge) || 0);
+    const adv = Math.max(0, Number(advancePayment) || 0);
     const delivDeduction = Math.max(0, deliv - DELIVERY_FREE_LIMIT);
     const orderTotalAmount = Math.max(0, totalSelling - disc + deliv);
     const paymentCfg = getPaymentMethodConfig(paymentMethod);
@@ -171,7 +188,9 @@ export function OrderFormClient({
       Math.round((grossProfit - disc - delivDeduction - paymentGatewayFee) * 100) /
         100
     );
-    const suggestedCod = paymentCfg.isPrepaid ? 0 : orderTotalAmount;
+    const suggestedCod = paymentCfg.isPrepaid
+      ? 0
+      : Math.max(0, Math.round((orderTotalAmount - adv) * 100) / 100);
 
     return {
       lineDetails,
@@ -179,12 +198,13 @@ export function OrderFormClient({
       grossProfit,
       delivDeduction,
       orderTotalAmount,
+      adv,
       paymentCfg,
       paymentGatewayFee,
       netProfit,
       suggestedCod,
     };
-  }, [items, pricing, discount, deliveryCharge, paymentMethod]);
+  }, [items, pricing, discount, deliveryCharge, advancePayment, paymentMethod]);
 
   const updateItem = (idx: number, patch: Partial<FormLineItem>) => {
     setItems((prev) =>
@@ -226,9 +246,11 @@ export function OrderFormClient({
         district: district.trim(),
         weight: weight ? Number(weight) : null,
         deliveryCharge: Number(deliveryCharge) || 0,
+        advancePayment: Math.max(0, Number(advancePayment) || 0),
         discount: Number(discount) || 0,
         paymentMethod,
-        codValue: codValue !== "" ? Number(codValue) : computed.suggestedCod,
+        codValue:
+          codValue !== "" ? Math.max(0, Number(codValue) || 0) : computed.suggestedCod,
         pushToCurfox: !isEdit && pushToCurfox && waybillNo.trim().length > 0,
         items: items.map((it) => ({
           bedsheetType: it.bedsheetType,
@@ -443,6 +465,22 @@ export function OrderFormClient({
               </div>
               <div>
                 <label className="font-semibold block mb-1">
+                  Advance Payment (LKR)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="0 (deducts from COD)"
+                  value={advancePayment}
+                  onChange={(e) => {
+                    setAdvancePayment(e.target.value);
+                    setCodValue("");
+                  }}
+                  className="erp-input"
+                />
+              </div>
+              <div>
+                <label className="font-semibold block mb-1">
                   Payment Method *
                 </label>
                 <select
@@ -453,7 +491,7 @@ export function OrderFormClient({
                     const cfg = getPaymentMethodConfig(next);
                     if (cfg.isPrepaid) {
                       setCodValue("0");
-                    } else if (codValue === "0") {
+                    } else {
                       setCodValue("");
                     }
                   }}
@@ -471,7 +509,7 @@ export function OrderFormClient({
                   <label className="font-semibold">COD Value (LKR)</label>
                   <button
                     type="button"
-                    onClick={() => setCodValue(String(computed.suggestedCod))}
+                    onClick={() => setCodValue("")}
                     className="text-[11px] font-semibold text-sage hover:underline"
                   >
                     Auto: {formatLKR(computed.suggestedCod)}
@@ -481,9 +519,11 @@ export function OrderFormClient({
                   type="number"
                   min="0"
                   placeholder={String(computed.suggestedCod)}
-                  value={codValue}
+                  value={
+                    codValue !== "" ? codValue : String(computed.suggestedCod)
+                  }
                   onChange={(e) => setCodValue(e.target.value)}
-                  className="erp-input"
+                  className="erp-input font-mono font-semibold"
                 />
               </div>
             </div>
@@ -778,6 +818,32 @@ export function OrderFormClient({
                 <span className="text-muted">Total Selling Price</span>
                 <span className="font-mono font-bold text-ink">
                   {formatLKR(computed.totalSelling)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Order Total (Incl. Delivery)</span>
+                <span className="font-mono font-semibold text-ink">
+                  {formatLKR(computed.orderTotalAmount)}
+                </span>
+              </div>
+              {computed.adv > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted">Advance Payment Paid</span>
+                  <span className="font-mono font-semibold text-sage">
+                    -{formatLKR(computed.adv)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between pb-2 border-b border-sand/60">
+                <span className="text-muted font-medium">
+                  Remaining COD to Collect
+                </span>
+                <span className="font-mono font-bold text-ink">
+                  {formatLKR(
+                    codValue !== ""
+                      ? Math.max(0, Number(codValue) || 0)
+                      : computed.suggestedCod
+                  )}
                 </span>
               </div>
               <div className="flex justify-between">

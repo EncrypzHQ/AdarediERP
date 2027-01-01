@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
+import { calculateCodPayoutForecast } from "@/lib/cod-payout";
 import { normalizePaymentMethod } from "@/lib/payment";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
 import { createAdarediSeedData } from "@/server/seed";
@@ -140,6 +141,7 @@ async function ensureMysqlInit(): Promise<Pool> {
           district VARCHAR(100) NOT NULL,
           weight DECIMAL(10,2),
           delivery_charge DECIMAL(12,2) DEFAULT 0 NOT NULL,
+          advance_payment DECIMAL(12,2) DEFAULT 0 NOT NULL,
           cod_value DECIMAL(12,2) DEFAULT 0 NOT NULL,
           discount DECIMAL(12,2) DEFAULT 0 NOT NULL,
           payment_method VARCHAR(30) DEFAULT 'cod' NOT NULL,
@@ -280,7 +282,7 @@ function mapStorefrontBedSize(
   return "QUEEN";
 }
 
-const CURRENT_ORDERS_SCHEMA_VERSION = 4;
+const CURRENT_ORDERS_SCHEMA_VERSION = 5;
 
 async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (globalThis.__adarediOrdersSchemaVersion === CURRENT_ORDERS_SCHEMA_VERSION) {
@@ -338,6 +340,15 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (payoutCol.length === 0) {
     await pool.query(
       "ALTER TABLE orders ADD COLUMN payout_completed TINYINT(1) NOT NULL DEFAULT 0 AFTER order_status"
+    );
+  }
+
+  const [advanceCol] = await pool.query<RowDataPacket[]>(
+    "SHOW COLUMNS FROM orders LIKE 'advance_payment'"
+  );
+  if (advanceCol.length === 0) {
+    await pool.query(
+      "ALTER TABLE orders ADD COLUMN advance_payment DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER delivery_charge"
     );
   }
 
@@ -655,11 +666,11 @@ export async function syncStorefrontOrders(options?: {
         await conn.query(
           `INSERT INTO orders (
              id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
-             address, nearest_city, district, weight, delivery_charge, cod_value, discount,
+             address, nearest_city, district, weight, delivery_charge, advance_payment, cod_value, discount,
              payment_method, payment_gateway_fee, order_status, payout_completed,
              total_selling_price, gross_profit, net_profit, curfox_sync_status,
              curfox_sync_message, curfox_synced_at, curfox_last_status
-           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
+           ) VALUES (?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, 1, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NOT_SYNCED', ?, NULL, NULL)`,
           [
             erpOrderId,
             orderNo,
@@ -795,6 +806,7 @@ export async function readStore(): Promise<AdarediStoreData> {
         district: String(r.district),
         weight: r.weight !== null && r.weight !== undefined ? Number(r.weight) : null,
         deliveryCharge: Number(r.delivery_charge),
+        advancePayment: Number(r.advance_payment ?? 0),
         codValue: Number(r.cod_value),
         discount: Number(r.discount),
         paymentMethod: normalizePaymentMethod(r.payment_method),
@@ -839,7 +851,12 @@ export async function readStore(): Promise<AdarediStoreData> {
 
   const filePath = await ensureLocalFile();
   const raw = await fs.readFile(filePath, "utf8");
-  return JSON.parse(raw) as AdarediStoreData;
+  const parsed = JSON.parse(raw) as AdarediStoreData;
+  parsed.orders = (parsed.orders || []).map((o) => ({
+    ...o,
+    advancePayment: Number(o.advancePayment ?? 0),
+  }));
+  return parsed;
 }
 
 export async function mutateStore<T>(
@@ -892,17 +909,18 @@ export async function mutateStore<T>(
           await conn.query(
             `INSERT INTO orders (
                id, order_no, created_at, waybill_no, customer_name, primary_phone, secondary_phone,
-               address, nearest_city, district, weight, delivery_charge, cod_value, discount,
+               address, nearest_city, district, weight, delivery_charge, advance_payment, cod_value, discount,
                payment_method, payment_gateway_fee, order_status, payout_completed,
                total_selling_price, gross_profit, net_profit, curfox_sync_status,
                curfox_sync_message, curfox_synced_at, curfox_last_status
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
                order_no = VALUES(order_no), created_at = VALUES(created_at), waybill_no = VALUES(waybill_no),
                customer_name = VALUES(customer_name), primary_phone = VALUES(primary_phone),
                secondary_phone = VALUES(secondary_phone), address = VALUES(address),
                nearest_city = VALUES(nearest_city), district = VALUES(district),
                weight = VALUES(weight), delivery_charge = VALUES(delivery_charge),
+               advance_payment = VALUES(advance_payment),
                cod_value = VALUES(cod_value), discount = VALUES(discount),
                payment_method = VALUES(payment_method), payment_gateway_fee = VALUES(payment_gateway_fee),
                order_status = VALUES(order_status), payout_completed = VALUES(payout_completed),
@@ -923,6 +941,7 @@ export async function mutateStore<T>(
               o.district,
               o.weight ?? null,
               o.deliveryCharge,
+              o.advancePayment ?? 0,
               o.codValue,
               o.discount,
               normalizePaymentMethod(o.paymentMethod),
@@ -1177,5 +1196,6 @@ export async function buildDashboardView(periodDays: number): Promise<DashboardV
       curfoxSyncStatus: o.curfoxSyncStatus,
       curfoxLastStatus: o.curfoxLastStatus ?? null,
     })),
+    codPayoutForecast: calculateCodPayoutForecast(store.orders, now),
   };
 }

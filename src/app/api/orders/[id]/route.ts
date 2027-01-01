@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getPaymentMethodConfig } from "@/lib/payment";
 import { mutateStore, readStore } from "@/server/db";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
 import { generateManualOrderNumber } from "@/server/order-number";
@@ -98,6 +99,17 @@ export async function PUT(
         paymentMethod,
         orderStatus
       );
+      const advancePayment = Math.max(0, d.advancePayment ?? 0);
+      const orderTotal = Math.max(
+        0,
+        totals.totalSellingPrice - d.discount + d.deliveryCharge
+      );
+      const paymentCfg = getPaymentMethodConfig(paymentMethod);
+      const defaultCod = paymentCfg.isPrepaid
+        ? 0
+        : Math.max(0, Math.round((orderTotal - advancePayment) * 100) / 100);
+      const resolvedCod =
+        d.codValue !== undefined ? Math.max(0, d.codValue) : defaultCod;
       if (orderNo !== undefined) {
         ord.orderNo =
           orderNo ||
@@ -123,7 +135,8 @@ export async function PUT(
         ord.createdAt = new Date(d.createdAt).toISOString();
       }
       ord.deliveryCharge = d.deliveryCharge;
-      ord.codValue = d.codValue;
+      ord.advancePayment = advancePayment;
+      ord.codValue = resolvedCod;
       ord.discount = d.discount;
       ord.paymentMethod = paymentMethod;
       ord.paymentGatewayFee = totals.paymentGatewayFee;

@@ -36,6 +36,7 @@ export interface CustomerOrder {
   district: string;
   weight?: number | null;
   deliveryCharge: number;
+  advancePayment: number;
   codValue: number;
   discount: number;
   paymentMethod: PaymentMethod;
@@ -118,6 +119,26 @@ export interface RecentOrderRow {
   curfoxLastStatus?: string | null;
 }
 
+export interface CodPayoutForecast {
+  todayDate: string;
+  upcomingPayoutDate: string;
+  upcomingPayoutLabel: string;
+  daysUntilUpcomingPayout: number;
+  upcomingRelativeLabel: string;
+  followingPayoutDate: string;
+  followingPayoutLabel: string;
+  cycleDays: number;
+  deliveredOrdersCount: number;
+  deliveredOrderIds: number[];
+  predictableGrossCod: number;
+  predictableCourierFees: number;
+  predictableNetPayout: number;
+  predictableNetProfit: number;
+  inTransitOrdersCount: number;
+  inTransitGrossCod: number;
+  inTransitNetPayout: number;
+}
+
 export interface DashboardView {
   periodDays: number;
   totalOrders: number;
@@ -149,6 +170,7 @@ export interface DashboardView {
   byBedSize: LabelMetric[];
   byBeddingDesign: DesignMetric[];
   recentOrders: RecentOrderRow[];
+  codPayoutForecast: CodPayoutForecast;
 }
 
 export interface AdarediStoreData {

@@ -200,6 +200,97 @@ export function DashboardClient() {
         </div>
       </div>
 
+      {/* Predictable COD Payout & Bi-Weekly Friday Schedule */}
+      {data.codPayoutForecast && (
+        <div className="erp-card p-5 border-sage/40">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Truck className="w-4 h-4 text-sage" />
+              <h2 className="text-sm font-bold text-ink">
+                Predictable COD Payout (Delivered Royal Express Orders)
+              </h2>
+              <Badge tone="emerald">Every 2 Weeks • Friday</Badge>
+            </div>
+            <Link
+              href="/finance"
+              className="text-xs font-semibold text-sage hover:underline inline-flex items-center gap-1"
+            >
+              Manage COD Payouts <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3.5 rounded-xl bg-oat border border-sage/40">
+              <div className="text-muted flex items-center justify-between">
+                <span>Predictable Net Payout</span>
+                <Badge tone="emerald">
+                  {data.codPayoutForecast.deliveredOrdersCount} Delivered
+                </Badge>
+              </div>
+              <div className="text-xl font-mono font-bold text-emerald-700 mt-1">
+                {formatLKR(data.codPayoutForecast.predictableNetPayout)}
+              </div>
+              <div className="text-[11px] text-muted mt-1">
+                Gross COD: {formatLKR(data.codPayoutForecast.predictableGrossCod)}{" "}
+                • Fees: -{formatLKR(data.codPayoutForecast.predictableCourierFees)}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-oat border border-sand/70">
+              <div className="text-muted flex items-center justify-between">
+                <span>In-Transit COD (Not Delivered)</span>
+                <Badge tone="blue">
+                  {data.codPayoutForecast.inTransitOrdersCount} Orders
+                </Badge>
+              </div>
+              <div className="text-lg font-mono font-bold text-ink mt-1">
+                {formatLKR(data.codPayoutForecast.inTransitNetPayout)}
+              </div>
+              <div className="text-[11px] text-muted mt-1">
+                Gross: {formatLKR(data.codPayoutForecast.inTransitGrossCod)} •
+                Adds on delivery
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-oat border border-sand/70">
+              <div className="text-muted flex items-center justify-between">
+                <span>Upcoming Payout Friday</span>
+                <Badge
+                  tone={
+                    data.codPayoutForecast.daysUntilUpcomingPayout <= 1
+                      ? "emerald"
+                      : "amber"
+                  }
+                >
+                  {data.codPayoutForecast.upcomingRelativeLabel}
+                </Badge>
+              </div>
+              <div className="text-sm font-bold text-ink mt-1.5">
+                {data.codPayoutForecast.upcomingPayoutLabel}
+              </div>
+              <div className="text-[11px] text-muted mt-1">
+                Delivered Profit:{" "}
+                <span className="font-mono font-semibold text-emerald-700">
+                  {formatLKR(data.codPayoutForecast.predictableNetProfit)}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-oat border border-sand/70">
+              <div className="text-muted flex items-center justify-between">
+                <span>Next Payout Friday</span>
+                <Badge tone="slate">+2 Weeks</Badge>
+              </div>
+              <div className="text-sm font-bold text-ink mt-1.5">
+                {data.codPayoutForecast.followingPayoutLabel}
+              </div>
+              <div className="text-[11px] text-muted mt-1">
+                Bi-weekly Friday payout schedule
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Current Month Summary Banner */}
       <div className="erp-card p-5">
         <div className="flex items-center gap-2 mb-4">

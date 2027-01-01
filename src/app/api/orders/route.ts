@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getPaymentMethodConfig } from "@/lib/payment";
 import { mutateStore, readStore } from "@/server/db";
 import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
 import { getCurfoxConfig, syncOrderToCurfox } from "@/server/curfox";
@@ -88,6 +89,18 @@ export async function POST(req: NextRequest) {
           paymentMethod,
           orderStatus
         );
+        const advancePayment = Math.max(0, d.advancePayment ?? 0);
+        const orderTotal = Math.max(
+          0,
+          totals.totalSellingPrice - d.discount + d.deliveryCharge
+        );
+        const paymentCfg = getPaymentMethodConfig(paymentMethod);
+        const defaultCod = paymentCfg.isPrepaid
+          ? 0
+          : Math.max(0, Math.round((orderTotal - advancePayment) * 100) / 100);
+        const resolvedCod =
+          d.codValue !== undefined ? Math.max(0, d.codValue) : defaultCod;
+
         const createdAt =
           d.createdAt && !Number.isNaN(new Date(d.createdAt).getTime())
             ? new Date(d.createdAt).toISOString()
@@ -113,7 +126,8 @@ export async function POST(req: NextRequest) {
           district: d.district.trim(),
           weight: d.weight ?? 1,
           deliveryCharge: d.deliveryCharge,
-          codValue: d.codValue,
+          advancePayment,
+          codValue: resolvedCod,
           discount: d.discount,
           paymentMethod,
           paymentGatewayFee: totals.paymentGatewayFee,
@@ -121,7 +135,8 @@ export async function POST(req: NextRequest) {
           payoutCompleted:
             paymentMethod === "bank_transfer" ||
             paymentMethod === "payhere" ||
-            paymentMethod === "payable",
+            paymentMethod === "payable" ||
+            (paymentMethod === "cod" && resolvedCod === 0 && advancePayment > 0),
           totalSellingPrice: totals.totalSellingPrice,
           grossProfit: totals.grossProfit,
           netProfit: totals.netProfit,

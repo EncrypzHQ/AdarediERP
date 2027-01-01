@@ -17,6 +17,8 @@ import {
   BookOpen,
   ExternalLink,
   AlertTriangle,
+  Calendar,
+  Truck,
   X,
 } from "lucide-react";
 import { getCurfoxStatusInfo } from "@/lib/curfox-status";
@@ -105,6 +107,7 @@ export default function FinancePage() {
   const [payoutModalOpen, setPayoutModalOpen] = useState(false);
   const [payoutSearch, setPayoutSearch] = useState("");
   const [markingPayoutId, setMarkingPayoutId] = useState<number | null>(null);
+  const [settlingAllDelivered, setSettlingAllDelivered] = useState(false);
 
   const load = useCallback(async (periodDays: number) => {
     setLoading(true);
@@ -246,6 +249,32 @@ export default function FinancePage() {
       }
     } finally {
       setMarkingPayoutId(null);
+    }
+  };
+
+  const handleSettleAllDeliveredCod = async () => {
+    const deliveredIds = data?.codPayoutForecast.deliveredOrderIds ?? [];
+    if (deliveredIds.length === 0 || settlingAllDelivered) return;
+    if (
+      !window.confirm(
+        `Mark all ${deliveredIds.length} DELIVERED COD order(s) (${formatLKR(data?.codPayoutForecast.predictableNetPayout ?? 0)} net bank payout / ${formatLKR(data?.codPayoutForecast.predictableGrossCod ?? 0)} gross COD) as Payout Complete?`
+      )
+    ) {
+      return;
+    }
+    setSettlingAllDelivered(true);
+    try {
+      for (const oid of deliveredIds) {
+        await fetch(`/api/orders/${oid}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ payoutCompleted: true }),
+        });
+      }
+      await load(days);
+      window.dispatchEvent(new CustomEvent("adaredi:orders-synced"));
+    } finally {
+      setSettlingAllDelivered(false);
     }
   };
 
@@ -485,6 +514,136 @@ export default function FinancePage() {
                   <span className="font-mono text-amber-600 dark:text-amber-400">
                     -{formatLKR(data.ledgerTotals.totalPendingPayouts)}
                   </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Predictable COD Payout & Bi-Weekly Friday Schedule */}
+          <div className="erp-card p-5 border-sage/40 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Truck className="w-4 h-4 text-sage" />
+                  <h2 className="text-base font-bold text-ink">
+                    Predictable COD Payout (Royal Express)
+                  </h2>
+                  <Badge tone="emerald">Every 2 Weeks • Friday</Badge>
+                </div>
+                <p className="text-xs text-muted mt-0.5">
+                  Automatically totals COD orders marked{" "}
+                  <span className="font-semibold text-ink">DELIVERED</span> by
+                  Royal Express that are awaiting your bi-weekly Friday payout
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {data.codPayoutForecast.deliveredOrdersCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={settlingAllDelivered}
+                    onClick={handleSettleAllDeliveredCod}
+                    className="erp-btn-primary text-xs"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    {settlingAllDelivered
+                      ? "Settling..."
+                      : `Settle ${data.codPayoutForecast.deliveredOrdersCount} Delivered COD`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayoutSearch("");
+                    setPayoutModalOpen(true);
+                  }}
+                  className="erp-btn-secondary text-xs"
+                >
+                  Review COD Payouts
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+              <div className="p-4 rounded-xl bg-oat border border-sage/40">
+                <div className="text-muted font-medium flex items-center justify-between">
+                  <span>Predictable COD Payout (Net)</span>
+                  <Badge tone="emerald">
+                    {data.codPayoutForecast.deliveredOrdersCount} Delivered
+                  </Badge>
+                </div>
+                <div className="text-2xl font-mono font-bold text-emerald-700 mt-1.5">
+                  {formatLKR(data.codPayoutForecast.predictableNetPayout)}
+                </div>
+                <div className="text-[11px] text-muted mt-1.5 space-y-0.5">
+                  <div className="flex justify-between">
+                    <span>Gross Delivered COD:</span>
+                    <span className="font-mono font-semibold text-ink">
+                      {formatLKR(data.codPayoutForecast.predictableGrossCod)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Royal Express Courier Fees:</span>
+                    <span className="font-mono text-terracotta">
+                      -{formatLKR(data.codPayoutForecast.predictableCourierFees)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-oat border border-sand">
+                <div className="text-muted font-medium flex items-center justify-between">
+                  <span>In-Transit COD Pipeline</span>
+                  <Badge tone="blue">
+                    {data.codPayoutForecast.inTransitOrdersCount} Pending
+                  </Badge>
+                </div>
+                <div className="text-xl font-mono font-bold text-ink mt-1.5">
+                  {formatLKR(data.codPayoutForecast.inTransitNetPayout)}
+                </div>
+                <div className="text-[11px] text-muted mt-1.5">
+                  Gross COD: {formatLKR(data.codPayoutForecast.inTransitGrossCod)}
+                  <div className="mt-0.5">
+                    Moves into Predictable Payout once status is DELIVERED
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-oat border border-sand">
+                <div className="text-muted font-medium flex items-center justify-between">
+                  <span>Upcoming Payout Friday</span>
+                  <Badge
+                    tone={
+                      data.codPayoutForecast.daysUntilUpcomingPayout <= 1
+                        ? "emerald"
+                        : "amber"
+                    }
+                  >
+                    {data.codPayoutForecast.upcomingRelativeLabel}
+                  </Badge>
+                </div>
+                <div className="text-base font-bold text-ink mt-2 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-sage shrink-0" />
+                  <span>{data.codPayoutForecast.upcomingPayoutLabel}</span>
+                </div>
+                <div className="text-[11px] text-muted mt-1.5">
+                  Predictable Net Profit:{" "}
+                  <span className="font-mono font-semibold text-emerald-700">
+                    {formatLKR(data.codPayoutForecast.predictableNetProfit)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-oat border border-sand">
+                <div className="text-muted font-medium flex items-center justify-between">
+                  <span>Following Payout Friday</span>
+                  <Badge tone="slate">+2 Weeks</Badge>
+                </div>
+                <div className="text-base font-bold text-ink mt-2 flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-muted shrink-0" />
+                  <span>{data.codPayoutForecast.followingPayoutLabel}</span>
+                </div>
+                <div className="text-[11px] text-muted mt-1.5">
+                  14-day bi-weekly Friday remittance cycle
                 </div>
               </div>
             </div>
@@ -933,6 +1092,35 @@ export default function FinancePage() {
               </button>
             </div>
 
+            {data && (
+              <div className="p-3 rounded-xl bg-oat border border-sage/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="font-semibold text-ink">
+                    Predictable COD Payout ({data.codPayoutForecast.deliveredOrdersCount} Delivered):
+                  </span>{" "}
+                  <span className="font-mono font-bold text-emerald-700">
+                    {formatLKR(data.codPayoutForecast.predictableNetPayout)} net
+                  </span>{" "}
+                  <span className="text-muted">
+                    ({formatLKR(data.codPayoutForecast.predictableGrossCod)} gross) • Next Friday:{" "}
+                    {data.codPayoutForecast.upcomingPayoutLabel}
+                  </span>
+                </div>
+                {data.codPayoutForecast.deliveredOrdersCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={settlingAllDelivered}
+                    onClick={handleSettleAllDeliveredCod}
+                    className="erp-btn-primary text-xs py-1.5 shrink-0"
+                  >
+                    {settlingAllDelivered
+                      ? "Settling..."
+                      : `Settle All Delivered (${data.codPayoutForecast.deliveredOrdersCount})`}
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-stone absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -971,15 +1159,20 @@ export default function FinancePage() {
                             {o.waybillNo && o.orderNo ? ` • WB: ${o.waybillNo}` : ""}
                           </span>
                           <Badge tone={cf.tone}>{cf.label}</Badge>
+                          {o.isDelivered && (
+                            <Badge tone="emerald">Predictable Payout</Badge>
+                          )}
                         </div>
                         <div className="text-ink font-medium truncate">
                           {o.customerName} ({o.district})
                         </div>
                         <div className="text-muted text-[11px]">
-                          {formatDate(o.createdAt)} • COD Receivable:{" "}
+                          {formatDate(o.createdAt)} • Net Bank Payout:{" "}
                           <span className="font-mono font-bold text-emerald-700">
-                            {formatLKR(o.codValue)}
-                          </span>
+                            {formatLKR(o.netBankPayout)}
+                          </span>{" "}
+                          (Gross COD: {formatLKR(o.codValue)}, Fee:{" "}
+                          {formatLKR(o.deliveryCharge)})
                         </div>
                       </div>
                       <button

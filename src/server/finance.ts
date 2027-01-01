@@ -2,11 +2,16 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
 import {
+  calculateCodPayoutForecast,
+  isCourierDeliveredStatus,
+} from "@/lib/cod-payout";
+import {
   PAYMENT_METHODS,
   getPaymentMethodConfig,
   type PaymentMethod,
 } from "@/lib/payment";
 import { getDatabaseMode, readStore } from "@/server/db";
+import type { CodPayoutForecast } from "@/server/types";
 
 export type FinanceEntryType = "income" | "expense";
 
@@ -89,6 +94,8 @@ export interface ActiveCodOrderOption {
   payoutCompleted: boolean;
   curfoxSyncStatus: "NOT_SYNCED" | "SYNCED" | "FAILED";
   curfoxLastStatus?: string | null;
+  isDelivered: boolean;
+  netBankPayout: number;
 }
 
 export interface FinanceDashboardData {
@@ -117,6 +124,7 @@ export interface FinanceDashboardData {
   transactions: FinanceTransaction[];
   mainLedger: MainLedgerRow[];
   activeCodOrders: ActiveCodOrderOption[];
+  codPayoutForecast: CodPayoutForecast;
   ledgerTotals: {
     totalCredits: number;
     totalDebits: number;
@@ -542,8 +550,15 @@ export async function buildFinanceDashboard(
     }
 
     if (cfg.value === "cod" && !o.payoutCompleted) {
-      pendingCodAmount += netReceivable;
-      pendingCodProfit += o.netProfit;
+      const adv = Math.max(0, o.advancePayment || 0);
+      const pendingCodForOrder = Math.max(
+        0,
+        Number.isFinite(o.codValue) ? o.codValue : orderTotal - adv
+      );
+      pendingCodAmount += pendingCodForOrder;
+      const unpaidRatio =
+        orderTotal > 0 ? Math.min(1, pendingCodForOrder / orderTotal) : 1;
+      pendingCodProfit += o.netProfit * unpaidRatio;
     } else if (cfg.value === "mintpay" && !o.payoutCompleted) {
       pendingMintpayAmount += netReceivable;
       pendingMintpayProfit += o.netProfit;
@@ -648,28 +663,61 @@ export async function buildFinanceDashboard(
       o.totalSellingPrice - o.discount + o.deliveryCharge
     );
 
-    rawLedger.push({
-      rowKey: `ord-rev-${o.id}`,
-      source: "order",
-      orderId: o.id,
-      date: dateStr,
-      sortTs: o.createdAt,
-      accountCode: isBankTransfer ? "1000" : ACCOUNT_META.order_sales.code,
-      accountName: isBankTransfer
-        ? "Bank Transfer — Full Total"
-        : ACCOUNT_META.order_sales.name,
-      category: "order_sales",
-      description: isBankTransfer
-        ? `Bank Transfer Order ${ref} (Full Total) — ${o.customerName} (${o.district})`
-        : `Order ${ref} — ${o.customerName} (${o.district})`,
-      reference: ref,
-      paymentChannel: cfg.shortLabel,
-      paymentMethod: cfg.value,
-      debit: 0,
-      credit: round2(orderTotal),
-      reconciled: !isPendingPayout,
-      notes: null,
-    });
+    const advPaid =
+      cfg.value === "cod"
+        ? Math.min(orderTotal, Math.max(0, o.advancePayment || 0))
+        : 0;
+    const remainingOrderCredit = Math.max(0, orderTotal - advPaid);
+
+    if (advPaid > 0) {
+      rawLedger.push({
+        rowKey: `ord-adv-${o.id}`,
+        source: "order",
+        orderId: o.id,
+        date: dateStr,
+        sortTs: o.createdAt,
+        accountCode: "1000",
+        accountName: "Advance Payment Received",
+        category: "order_sales",
+        description: `Advance Payment — Order ${ref} — ${o.customerName} (${o.district})`,
+        reference: ref,
+        paymentChannel: "Advance Paid",
+        paymentMethod: cfg.value,
+        debit: 0,
+        credit: round2(advPaid),
+        reconciled: true,
+        notes: null,
+      });
+    }
+
+    if (remainingOrderCredit > 0 || advPaid === 0) {
+      rawLedger.push({
+        rowKey: `ord-rev-${o.id}`,
+        source: "order",
+        orderId: o.id,
+        date: dateStr,
+        sortTs: advPaid > 0 ? `${o.createdAt}-a` : o.createdAt,
+        accountCode: isBankTransfer ? "1000" : ACCOUNT_META.order_sales.code,
+        accountName: isBankTransfer
+          ? "Bank Transfer — Full Total"
+          : advPaid > 0
+            ? "Sales Revenue (COD Balance)"
+            : ACCOUNT_META.order_sales.name,
+        category: "order_sales",
+        description: isBankTransfer
+          ? `Bank Transfer Order ${ref} (Full Total) — ${o.customerName} (${o.district})`
+          : advPaid > 0
+            ? `Order ${ref} (COD Balance after LKR ${advPaid} Advance) — ${o.customerName} (${o.district})`
+            : `Order ${ref} — ${o.customerName} (${o.district})`,
+        reference: ref,
+        paymentChannel: cfg.shortLabel,
+        paymentMethod: cfg.value,
+        debit: 0,
+        credit: round2(remainingOrderCredit),
+        reconciled: !isPendingPayout,
+        notes: null,
+      });
+    }
 
     if ((o.paymentGatewayFee ?? 0) > 0) {
       rawLedger.push({
@@ -748,19 +796,34 @@ export async function buildFinanceDashboard(
         getPaymentMethodConfig(o.paymentMethod).value === "cod" &&
         o.orderStatus === "ACTIVE"
     )
-    .map((o) => ({
-      id: o.id,
-      orderNo: o.orderNo ?? null,
-      waybillNo: o.waybillNo,
-      customerName: o.customerName,
-      district: o.district,
-      createdAt: o.createdAt,
-      codValue: o.codValue,
-      deliveryCharge: o.deliveryCharge,
-      payoutCompleted: Boolean(o.payoutCompleted),
-      curfoxSyncStatus: o.curfoxSyncStatus,
-      curfoxLastStatus: o.curfoxLastStatus ?? null,
-    }));
+    .map((o) => {
+      const adv = Math.max(0, o.advancePayment || 0);
+      const grossCod = Math.max(
+        0,
+        Number.isFinite(o.codValue)
+          ? o.codValue
+          : o.totalSellingPrice - o.discount + o.deliveryCharge - adv
+      );
+      const isDelivered = isCourierDeliveredStatus(o.curfoxLastStatus);
+      return {
+        id: o.id,
+        orderNo: o.orderNo ?? null,
+        waybillNo: o.waybillNo,
+        customerName: o.customerName,
+        district: o.district,
+        createdAt: o.createdAt,
+        codValue: grossCod,
+        deliveryCharge: o.deliveryCharge,
+        payoutCompleted: Boolean(o.payoutCompleted),
+        curfoxSyncStatus: o.curfoxSyncStatus,
+        curfoxLastStatus: o.curfoxLastStatus ?? null,
+        isDelivered,
+        netBankPayout: round2(Math.max(0, grossCod - (o.deliveryCharge || 0))),
+      };
+    })
+    .sort((a, b) => Number(b.isDelivered) - Number(a.isDelivered) || b.id - a.id);
+
+  const codPayoutForecast = calculateCodPayoutForecast(store.orders, now);
 
   return {
     periodDays,
@@ -795,6 +858,7 @@ export async function buildFinanceDashboard(
     transactions,
     mainLedger,
     activeCodOrders,
+    codPayoutForecast,
     ledgerTotals: {
       totalCredits: round2(totalCredits),
       totalDebits: round2(totalDebits),

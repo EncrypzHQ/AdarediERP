@@ -548,8 +548,20 @@ export default function OrderDetailPage() {
                 {getPaymentMethodConfig(order.paymentMethod).shortLabel}
               </span>
             </div>
+            {(order.advancePayment ?? 0) > 0 && (
+              <div className="flex justify-between">
+                <span className="text-muted">Advance Payment Paid</span>
+                <span className="font-mono font-bold text-sage">
+                  {formatLKR(order.advancePayment)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between">
-              <span className="text-muted">COD Value</span>
+              <span className="text-muted">
+                {(order.advancePayment ?? 0) > 0
+                  ? "Remaining COD Value"
+                  : "COD Value"}
+              </span>
               <span className="font-mono font-bold text-ink">
                 {formatLKR(order.codValue)}
               </span>
