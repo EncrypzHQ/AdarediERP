@@ -7,6 +7,7 @@ import {
 } from "@/server/db";
 import { getCurfoxConfig } from "@/server/curfox";
 import { getTextLkConfig } from "@/server/textlk";
+import { getAuthConfig } from "@/lib/auth";
 
 export async function GET() {
   try {
@@ -14,10 +15,12 @@ export async function GET() {
     const store = await readStore();
     const curfox = getCurfoxConfig();
     const sms = getTextLkConfig();
+    const auth = getAuthConfig();
     const dbMeta = getDatabaseMeta();
     return NextResponse.json({
       ok: true,
       service: "adaredi-orders-profit-hub",
+      authEnabled: auth.enabled,
       dbMode: getDatabaseMode(),
       dbProvider: dbMeta.provider,
       dbName: dbMeta.database,

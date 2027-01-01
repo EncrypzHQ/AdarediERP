@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutGrid,
   PlusCircle,
@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Palette,
   AlertTriangle,
+  LogOut,
 } from "lucide-react";
 
 const OPERATIONS_NAV = [
@@ -34,6 +35,7 @@ const SETTINGS_NAV = [
 
 interface HealthStatus {
   ok: boolean;
+  authEnabled?: boolean;
   dbMode?: "mysql" | "local-json";
   dbProvider?: string;
   dbName?: string;
@@ -49,6 +51,8 @@ interface HealthStatus {
 
 export function ErpShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const isLoginPage = pathname === "/login";
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [health, setHealth] = useState<HealthStatus | null>(null);
@@ -103,6 +107,7 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (isLoginPage) return;
     fetchHealth();
     runAutoSync();
     const timer = window.setInterval(() => {
@@ -123,7 +128,17 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("adaredi:orders-synced", onSynced);
     };
-  }, [fetchHealth, runAutoSync, pathname]);
+  }, [fetchHealth, runAutoSync, pathname, isLoginPage]);
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    router.replace("/login");
+    router.refresh();
+  };
+
+  if (isLoginPage) {
+    return <>{children}</>;
+  }
 
   const handleSyncStorefront = async () => {
     if (syncing) return;
@@ -332,6 +347,17 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
               {theme === "dark" ? "ON" : "OFF"}
             </span>
           </button>
+
+          {health?.authEnabled && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full erp-btn-secondary text-xs py-2 justify-center text-terracotta border-rose-500/30 hover:bg-terracotta-light"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -393,8 +419,18 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
               </span>
             </div>
             {renderNav(() => setMobileOpen(false))}
-            <div className="p-4 border-t border-sand">
+            <div className="p-4 border-t border-sand space-y-2.5">
               {renderDbBadge()}
+              {health?.authEnabled && (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="w-full erp-btn-secondary text-xs py-2 justify-center text-terracotta border-rose-500/30 hover:bg-terracotta-light"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
