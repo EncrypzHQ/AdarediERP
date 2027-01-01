@@ -40,6 +40,15 @@ interface FormLineItem {
 
 const DELIVERY_FREE_LIMIT = 400;
 
+function toLocalYmd(input?: string | Date | null): string {
+  const d = input ? new Date(input) : new Date();
+  const safe = Number.isNaN(d.getTime()) ? new Date() : d;
+  const yyyy = safe.getFullYear();
+  const mm = String(safe.getMonth() + 1).padStart(2, "0");
+  const dd = String(safe.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export function OrderFormClient({
   existingOrder,
 }: {
@@ -49,6 +58,9 @@ export function OrderFormClient({
   const isEdit = Boolean(existingOrder);
 
   const [pricing, setPricing] = useState<PricingPayload | null>(null);
+  const [orderDate, setOrderDate] = useState(() =>
+    toLocalYmd(existingOrder?.createdAt)
+  );
   const [orderNo, setOrderNo] = useState(existingOrder?.orderNo ?? "");
   const [waybillNo, setWaybillNo] = useState(existingOrder?.waybillNo ?? "");
   const [customerName, setCustomerName] = useState(
@@ -235,8 +247,28 @@ export function OrderFormClient({
     setError("");
     setSaving(true);
     try {
+      const todayYmd = toLocalYmd();
+      const nowIso = new Date().toISOString();
+      let resolvedCreatedAt: string;
+      if (
+        isEdit &&
+        existingOrder?.createdAt &&
+        toLocalYmd(existingOrder.createdAt) === orderDate
+      ) {
+        resolvedCreatedAt = existingOrder.createdAt;
+      } else if (
+        !isEdit &&
+        orderDate === todayYmd &&
+        nowIso.slice(0, 10) === orderDate
+      ) {
+        resolvedCreatedAt = nowIso;
+      } else {
+        resolvedCreatedAt = `${orderDate}T12:00:00.000Z`;
+      }
+
       const payload = {
         orderNo: orderNo.trim() || null,
+        createdAt: resolvedCreatedAt,
         waybillNo: waybillNo.trim(),
         customerName: customerName.trim(),
         primaryPhone: primaryPhone.trim(),
@@ -320,6 +352,27 @@ export function OrderFormClient({
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold">Order Date *</label>
+                  {orderDate !== toLocalYmd() && (
+                    <button
+                      type="button"
+                      onClick={() => setOrderDate(toLocalYmd())}
+                      className="text-[11px] font-semibold text-sage hover:underline"
+                    >
+                      Set Today
+                    </button>
+                  )}
+                </div>
+                <input
+                  type="date"
+                  required
+                  value={orderDate}
+                  onChange={(e) => setOrderDate(e.target.value)}
+                  className="erp-input"
+                />
+              </div>
+              <div>
                 <label className="font-semibold block mb-1">
                   Order Number (Auto-generated if blank)
                 </label>
@@ -341,7 +394,7 @@ export function OrderFormClient({
                   className="erp-input font-mono"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className="font-semibold block mb-1">Customer Name *</label>
                 <input
                   required
