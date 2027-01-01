@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPaymentMethodConfig } from "@/lib/payment";
 import { mutateStore, readStore } from "@/server/db";
-import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
+import {
+  buildPricingMaps,
+  calculateOrderTotals,
+  inferFabricTierFromDesign,
+} from "@/server/pricing";
 import { getCurfoxConfig, syncOrderToCurfox } from "@/server/curfox";
 import { generateManualOrderNumber } from "@/server/order-number";
 import { orderRequestSchema } from "@/server/validation";
@@ -54,9 +58,20 @@ export async function POST(req: NextRequest) {
         const items: OrderItem[] = d.items.map((it) => {
           const type = it.bedsheetType as BedsheetType;
           const size = it.bedSize as BedSize;
-          const unitSelling =
-            it.unitSellingPrice ?? pricing.sellingPrices[type][size];
-          const unitProfit = it.unitProfit ?? pricing.unitProfits[type][size];
+          const tier = inferFabricTierFromDesign(
+            it.beddingDesign,
+            it.fabricTier
+          );
+          const sellMap =
+            tier === "FULL_COTTON"
+              ? pricing.fullCottonSellingPrices
+              : pricing.sellingPrices;
+          const profMap =
+            tier === "FULL_COTTON"
+              ? pricing.fullCottonUnitProfits
+              : pricing.unitProfits;
+          const unitSelling = it.unitSellingPrice ?? sellMap[type][size];
+          const unitProfit = it.unitProfit ?? profMap[type][size];
           const qty = Math.max(1, it.quantity);
           const pcQty = Math.max(0, it.pillowcaseQuantity);
 

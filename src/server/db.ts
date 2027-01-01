@@ -3,7 +3,13 @@ import path from "node:path";
 import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
 import { calculateCodPayoutForecast } from "@/lib/cod-payout";
 import { normalizePaymentMethod } from "@/lib/payment";
-import { buildPricingMaps, calculateOrderTotals } from "@/server/pricing";
+import {
+  buildPricingMaps,
+  calculateOrderTotals,
+  createDefaultPricingRules,
+  inferFabricTierFromDesign,
+  isFullCottonRuleKey,
+} from "@/server/pricing";
 import { createAdarediSeedData } from "@/server/seed";
 import type {
   AdarediStoreData,
@@ -288,7 +294,7 @@ function mapStorefrontBedSize(
   return "QUEEN";
 }
 
-const CURRENT_ORDERS_SCHEMA_VERSION = 7;
+const CURRENT_ORDERS_SCHEMA_VERSION = 8;
 
 async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (globalThis.__adarediOrdersSchemaVersion === CURRENT_ORDERS_SCHEMA_VERSION) {
@@ -400,6 +406,23 @@ async function ensureOrderNoColumnAndMigration(pool: Pool): Promise<void> {
   if (smsMsgCol.length === 0) {
     await pool.query(
       "ALTER TABLE orders ADD COLUMN shipped_sms_message VARCHAR(500) NULL AFTER shipped_sms_sent_at"
+    );
+  }
+
+  // Ensure all default pricing rule keys (including 100% Full Cotton FC_* rules) exist without overwriting user-edited rules
+  const defaults = createDefaultPricingRules();
+  for (const r of defaults) {
+    await pool.query(
+      `INSERT IGNORE INTO pricing_rules (item_key, bedsheet_type, bed_size, item_label, selling_price, unit_profit, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+      [
+        r.itemKey,
+        r.bedsheetType ?? null,
+        r.bedSize ?? null,
+        r.itemLabel,
+        r.sellingPrice,
+        r.unitProfit,
+      ]
     );
   }
 
@@ -599,11 +622,22 @@ export async function syncStorefrontOrders(options?: {
                 );
                 const quantity = Math.max(1, Number(it.quantity) || 1);
                 const rawUnit = Number(it.unit_price);
+                const isStorefrontFullCotton =
+                  !String(it.product_id || "")
+                    .toLowerCase()
+                    .startsWith("prod-tc-") &&
+                  !/\btwill\b/i.test(
+                    `${it.product_name ?? ""} ${it.product_slug ?? ""} ${it.sku ?? ""}`
+                  );
+                const tierSellMap = isStorefrontFullCotton
+                  ? pricing.fullCottonSellingPrices
+                  : pricing.sellingPrices;
+                const tierProfitMap = isStorefrontFullCotton
+                  ? pricing.fullCottonUnitProfits
+                  : pricing.unitProfits;
                 const unitSellingPrice =
-                  rawUnit > 0
-                    ? rawUnit
-                    : pricing.sellingPrices[bedsheetType][bedSize];
-                const unitProfit = pricing.unitProfits[bedsheetType][bedSize];
+                  rawUnit > 0 ? rawUnit : tierSellMap[bedsheetType][bedSize];
+                const unitProfit = tierProfitMap[bedsheetType][bedSize];
                 const rawLine = Number(it.line_total);
                 const lineSellingPrice =
                   rawLine > 0 ? rawLine : unitSellingPrice * quantity;
@@ -897,16 +931,27 @@ export async function readStore(): Promise<AdarediStoreData> {
       };
     });
 
-    const pricingRules: PricingRule[] = ruleRows.map((r) => ({
-      id: Number(r.id),
-      itemKey: String(r.item_key),
-      bedsheetType: r.bedsheet_type ? (String(r.bedsheet_type) as BedsheetType) : null,
-      bedSize: r.bed_size ? (String(r.bed_size) as BedSize) : null,
-      itemLabel: String(r.item_label),
-      sellingPrice: Number(r.selling_price),
-      unitProfit: Number(r.unit_profit),
-      updatedAt: r.updated_at ? toIso(r.updated_at) : null,
-    }));
+    const pricingRules: PricingRule[] = ruleRows.map((r) => {
+      const itemKey = String(r.item_key);
+      return {
+        id: Number(r.id),
+        itemKey,
+        fabricTier:
+          itemKey === "PILLOWCASE"
+            ? null
+            : isFullCottonRuleKey(itemKey)
+              ? "FULL_COTTON"
+              : "TWILL",
+        bedsheetType: r.bedsheet_type
+          ? (String(r.bedsheet_type) as BedsheetType)
+          : null,
+        bedSize: r.bed_size ? (String(r.bed_size) as BedSize) : null,
+        itemLabel: String(r.item_label),
+        sellingPrice: Number(r.selling_price),
+        unitProfit: Number(r.unit_profit),
+        updatedAt: r.updated_at ? toIso(r.updated_at) : null,
+      };
+    });
 
     return {
       nextOrderId: maxOrderId + 1,
@@ -923,6 +968,14 @@ export async function readStore(): Promise<AdarediStoreData> {
     ...o,
     advancePayment: Number(o.advancePayment ?? 0),
   }));
+  const existingKeys = new Set(
+    (parsed.pricingRules || []).map((r) => r.itemKey.toUpperCase())
+  );
+  for (const def of createDefaultPricingRules()) {
+    if (!existingKeys.has(def.itemKey.toUpperCase())) {
+      parsed.pricingRules.push(def);
+    }
+  }
   return parsed;
 }
 

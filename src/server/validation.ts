@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PAYMENT_METHOD_VALUES } from "@/lib/payment";
 
 export const orderItemSchema = z.object({
+  fabricTier: z.enum(["TWILL", "FULL_COTTON"]).optional(),
   bedsheetType: z.enum(["FLAT", "FITTED"]),
   bedSize: z.enum(["SINGLE", "DOUBLE", "QUEEN", "KING", "SUPER_KING"]),
   beddingDesign: z.string().min(1, "Bedding design is required"),

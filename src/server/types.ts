@@ -3,6 +3,8 @@ import type { PaymentMethod } from "@/lib/payment";
 export type { PaymentMethod };
 export type BedsheetType = "FLAT" | "FITTED";
 
+export type FabricTier = "TWILL" | "FULL_COTTON";
+
 export type BedSize = "SINGLE" | "DOUBLE" | "QUEEN" | "KING" | "SUPER_KING";
 
 export type CurfoxSyncStatus = "NOT_SYNCED" | "SYNCED" | "FAILED";
@@ -62,7 +64,8 @@ export interface CustomerOrder {
 
 export interface PricingRule {
   id: number;
-  itemKey: string; // FLAT_SINGLE ... FITTED_SUPER_KING, PILLOWCASE
+  itemKey: string; // FLAT_SINGLE ... FITTED_SUPER_KING, FC_FLAT_SINGLE ... FC_FITTED_SUPER_KING, PILLOWCASE
+  fabricTier?: FabricTier | null;
   bedsheetType?: BedsheetType | null;
   bedSize?: BedSize | null;
   itemLabel: string;

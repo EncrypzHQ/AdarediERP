@@ -21,21 +21,86 @@ import type {
   CatalogDesign,
   CurfoxCity,
   CustomerOrder,
+  FabricTier,
+  OrderItem,
 } from "@/server/types";
 
 interface PricingPayload {
   sellingPrices: Record<BedsheetType, Record<BedSize, number>>;
   unitProfits: Record<BedsheetType, Record<BedSize, number>>;
+  fullCottonSellingPrices: Record<BedsheetType, Record<BedSize, number>>;
+  fullCottonUnitProfits: Record<BedsheetType, Record<BedSize, number>>;
   pillowcaseSellingPrice: number;
   pillowcaseUnitProfit: number;
 }
 
 interface FormLineItem {
+  fabricTier: FabricTier;
   bedsheetType: BedsheetType;
   bedSize: BedSize;
   beddingDesign: string;
   quantity: number;
   pillowcaseQuantity: number;
+}
+
+const FULL_COTTON_SIZE_LABELS: Record<BedSize, string> = {
+  SINGLE: 'Single (6x3 ft - 100"x60")',
+  DOUBLE: 'Double (6x4 ft - 100"x72")',
+  QUEEN: 'Queen (6x5 ft - 100"x90")',
+  KING: 'King (6x6 ft - 100"x100")',
+  SUPER_KING: 'Super King (6x7 ft - 100"x110")',
+};
+
+const TWILL_SIZE_LABELS: Record<BedSize, string> = {
+  SINGLE: "Single",
+  DOUBLE: "Double",
+  QUEEN: "Queen",
+  KING: "King",
+  SUPER_KING: "Super King",
+};
+
+function detectFabricTierFromText(text?: string | null): FabricTier | null {
+  const clean = (text || "").trim();
+  if (!clean) return null;
+  if (
+    /\bfc\s*-\s*[a-z0-9]+/i.test(clean) ||
+    /\bfull(?:y)?\s+cotton\b/i.test(clean) ||
+    /\b100%\s*cotton\b/i.test(clean)
+  ) {
+    return "FULL_COTTON";
+  }
+  if (/\btc\s*-\s*[a-z0-9]+/i.test(clean) || /\btwill\b/i.test(clean)) {
+    return "TWILL";
+  }
+  return null;
+}
+
+function inferExistingItemFabricTier(it: OrderItem): FabricTier {
+  const fromDesign = detectFabricTierFromText(it.beddingDesign);
+  if (fromDesign) return fromDesign;
+  const p = it.unitSellingPrice;
+  if (it.bedsheetType === "FLAT") {
+    if (
+      (it.bedSize === "SINGLE" && p >= 1800) ||
+      (it.bedSize === "DOUBLE" && p >= 2000) ||
+      (it.bedSize === "QUEEN" && p >= 2250) ||
+      (it.bedSize === "KING" && p >= 2500) ||
+      (it.bedSize === "SUPER_KING" && p >= 2700)
+    ) {
+      return "FULL_COTTON";
+    }
+  } else if (it.bedsheetType === "FITTED") {
+    if (
+      (it.bedSize === "SINGLE" && p >= 2150) ||
+      (it.bedSize === "DOUBLE" && p >= 2400) ||
+      (it.bedSize === "QUEEN" && p >= 2650) ||
+      (it.bedSize === "KING" && p >= 2900) ||
+      (it.bedSize === "SUPER_KING" && p >= 3100)
+    ) {
+      return "FULL_COTTON";
+    }
+  }
+  return "TWILL";
 }
 
 const DELIVERY_FREE_LIMIT = 400;
@@ -113,6 +178,7 @@ export function OrderFormClient({
   const [items, setItems] = useState<FormLineItem[]>(
     existingOrder?.items?.length
       ? existingOrder.items.map((it) => ({
+          fabricTier: inferExistingItemFabricTier(it),
           bedsheetType: it.bedsheetType,
           bedSize: it.bedSize,
           beddingDesign: it.beddingDesign,
@@ -121,6 +187,7 @@ export function OrderFormClient({
         }))
       : [
           {
+            fabricTier: "TWILL",
             bedsheetType: "FITTED",
             bedSize: "QUEEN",
             beddingDesign: "",
@@ -172,10 +239,16 @@ export function OrderFormClient({
     let grossProfit = 0;
 
     const lineDetails = items.map((it) => {
-      const unitSell =
-        pricing?.sellingPrices?.[it.bedsheetType]?.[it.bedSize] ?? 0;
-      const unitProf =
-        pricing?.unitProfits?.[it.bedsheetType]?.[it.bedSize] ?? 0;
+      const priceTable =
+        it.fabricTier === "FULL_COTTON"
+          ? pricing?.fullCottonSellingPrices
+          : pricing?.sellingPrices;
+      const profitTable =
+        it.fabricTier === "FULL_COTTON"
+          ? pricing?.fullCottonUnitProfits
+          : pricing?.unitProfits;
+      const unitSell = priceTable?.[it.bedsheetType]?.[it.bedSize] ?? 0;
+      const unitProf = profitTable?.[it.bedsheetType]?.[it.bedSize] ?? 0;
       const qty = Math.max(1, Number(it.quantity) || 1);
       const pcQty = Math.max(0, Number(it.pillowcaseQuantity) || 0);
       const lineSelling = unitSell * qty + pcSell * pcQty;
@@ -228,6 +301,7 @@ export function OrderFormClient({
     setItems((prev) => [
       ...prev,
       {
+        fabricTier: prev[prev.length - 1]?.fabricTier ?? "TWILL",
         bedsheetType: "FLAT",
         bedSize: "QUEEN",
         beddingDesign: "",
@@ -285,6 +359,7 @@ export function OrderFormClient({
           codValue !== "" ? Math.max(0, Number(codValue) || 0) : computed.suggestedCod,
         pushToCurfox: !isEdit && pushToCurfox && waybillNo.trim().length > 0,
         items: items.map((it) => ({
+          fabricTier: it.fabricTier,
           bedsheetType: it.bedsheetType,
           bedSize: it.bedSize,
           beddingDesign: it.beddingDesign.trim(),
@@ -620,12 +695,35 @@ export function OrderFormClient({
             <div className="space-y-3">
               {items.map((item, idx) => {
                 const calc = computed.lineDetails[idx];
+                const sizeLabels =
+                  item.fabricTier === "FULL_COTTON"
+                    ? FULL_COTTON_SIZE_LABELS
+                    : TWILL_SIZE_LABELS;
                 return (
                   <div
                     key={idx}
                     className="p-4 rounded-xl bg-oat border border-sand space-y-3 text-xs"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                      <div className="sm:col-span-4">
+                        <label className="font-semibold block mb-1">
+                          Collection / Fabric
+                        </label>
+                        <select
+                          value={item.fabricTier}
+                          onChange={(e) =>
+                            updateItem(idx, {
+                              fabricTier: e.target.value as FabricTier,
+                            })
+                          }
+                          className="erp-input"
+                        >
+                          <option value="TWILL">Twill Cotton (TC-)</option>
+                          <option value="FULL_COTTON">
+                            100% Full Cotton (FC-)
+                          </option>
+                        </select>
+                      </div>
                       <div className="sm:col-span-3">
                         <label className="font-semibold block mb-1">Type</label>
                         <select
@@ -637,11 +735,11 @@ export function OrderFormClient({
                           }
                           className="erp-input"
                         >
-                          <option value="FLAT">FLAT</option>
-                          <option value="FITTED">FITTED</option>
+                          <option value="FLAT">FLAT Set</option>
+                          <option value="FITTED">FITTED Set</option>
                         </select>
                       </div>
-                      <div className="sm:col-span-3">
+                      <div className="sm:col-span-5">
                         <label className="font-semibold block mb-1">Bed Size</label>
                         <select
                           value={item.bedSize}
@@ -650,14 +748,19 @@ export function OrderFormClient({
                           }
                           className="erp-input"
                         >
-                          <option value="SINGLE">Single</option>
-                          <option value="DOUBLE">Double</option>
-                          <option value="QUEEN">Queen</option>
-                          <option value="KING">King</option>
-                          <option value="SUPER_KING">Super King</option>
+                          <option value="SINGLE">{sizeLabels.SINGLE}</option>
+                          <option value="DOUBLE">{sizeLabels.DOUBLE}</option>
+                          <option value="QUEEN">{sizeLabels.QUEEN}</option>
+                          <option value="KING">{sizeLabels.KING}</option>
+                          <option value="SUPER_KING">
+                            {sizeLabels.SUPER_KING}
+                          </option>
                         </select>
                       </div>
-                      <div className="sm:col-span-3 relative">
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                      <div className="sm:col-span-6 relative">
                         <div className="flex items-center justify-between mb-1">
                           <label className="font-semibold">
                             Bedding Design *
@@ -725,7 +828,7 @@ export function OrderFormClient({
                                 )}
                                 <input
                                   required
-                                  placeholder="Code or name (e.g. #1070)"
+                                  placeholder="Code or name (e.g. TC-1070 or FC-01)"
                                   value={item.beddingDesign}
                                   onFocus={() => setActiveDesignRow(idx)}
                                   onBlur={() =>
@@ -736,9 +839,18 @@ export function OrderFormClient({
                                     }, 180)
                                   }
                                   onChange={(e) => {
-                                    updateItem(idx, {
-                                      beddingDesign: e.target.value,
-                                    });
+                                    const val = e.target.value;
+                                    const detected =
+                                      detectFabricTierFromText(val);
+                                    updateItem(
+                                      idx,
+                                      detected
+                                        ? {
+                                            beddingDesign: val,
+                                            fabricTier: detected,
+                                          }
+                                        : { beddingDesign: val }
+                                    );
                                     setActiveDesignRow(idx);
                                   }}
                                   className="erp-input"
@@ -752,6 +864,13 @@ export function OrderFormClient({
                                       const codeBadge = formatDesignCodeBadge(
                                         d.designCode
                                       );
+                                      const designTier: FabricTier =
+                                        d.collectionSlug === "fully-cotton" ||
+                                        detectFabricTierFromText(
+                                          `${d.designCode} ${d.collectionName}`
+                                        ) === "FULL_COTTON"
+                                          ? "FULL_COTTON"
+                                          : "TWILL";
                                       return (
                                         <button
                                           type="button"
@@ -760,6 +879,7 @@ export function OrderFormClient({
                                             updateItem(idx, {
                                               beddingDesign:
                                                 formatDesignValue(d),
+                                              fabricTier: designTier,
                                             });
                                             setActiveDesignRow(null);
                                           }}
@@ -795,7 +915,7 @@ export function OrderFormClient({
                           );
                         })()}
                       </div>
-                      <div className="sm:col-span-1">
+                      <div className="sm:col-span-3">
                         <label className="font-semibold block mb-1">Qty</label>
                         <input
                           type="number"
@@ -809,7 +929,7 @@ export function OrderFormClient({
                           className="erp-input"
                         />
                       </div>
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-3">
                         <label className="font-semibold block mb-1">
                           Extra Pillows
                         </label>
@@ -832,7 +952,12 @@ export function OrderFormClient({
 
                     <div className="flex items-center justify-between pt-2 border-t border-sand/70">
                       <div className="text-muted">
-                        Unit: {formatLKR(calc.unitSell)} (Profit{" "}
+                        <span className="font-semibold text-ink">
+                          {item.fabricTier === "FULL_COTTON"
+                            ? "100% Full Cotton"
+                            : "Twill Cotton"}
+                        </span>{" "}
+                        • Unit: {formatLKR(calc.unitSell)} (Profit{" "}
                         {formatLKR(calc.unitProf)}) • Line Selling:{" "}
                         <span className="font-bold text-ink">
                           {formatLKR(calc.lineSelling)}
