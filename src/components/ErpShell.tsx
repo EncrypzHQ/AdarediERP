@@ -109,11 +109,13 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isLoginPage) return;
     fetchHealth();
-    runAutoSync();
+    const initTimer = window.setTimeout(() => {
+      runAutoSync();
+    }, 3_000);
     const timer = window.setInterval(() => {
       runAutoSync();
       fetchHealth();
-    }, 20_000);
+    }, 60_000);
     const onFocus = () => {
       runAutoSync();
       fetchHealth();
@@ -124,11 +126,12 @@ export function ErpShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", onFocus);
     window.addEventListener("adaredi:orders-synced", onSynced);
     return () => {
+      window.clearTimeout(initTimer);
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("adaredi:orders-synced", onSynced);
     };
-  }, [fetchHealth, runAutoSync, pathname, isLoginPage]);
+  }, [fetchHealth, runAutoSync, isLoginPage]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);

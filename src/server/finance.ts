@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import mysql, { type Pool, type RowDataPacket } from "mysql2/promise";
+import type { Pool, RowDataPacket } from "mysql2/promise";
 import {
   calculateCodPayoutForecast,
   isCourierDeliveredStatus,
@@ -10,7 +10,7 @@ import {
   getPaymentMethodConfig,
   type PaymentMethod,
 } from "@/lib/payment";
-import { getDatabaseMode, readStore } from "@/server/db";
+import { getDatabaseMode, getMysqlPool, readStore } from "@/server/db";
 import type { CodPayoutForecast } from "@/server/types";
 
 export type FinanceEntryType = "income" | "expense";
@@ -144,15 +144,17 @@ interface LocalFinanceFile {
 
 declare global {
   // eslint-disable-next-line no-var
-  var __adarediFinancePool: Pool | undefined;
-  // eslint-disable-next-line no-var
   var __adarediFinanceInitPromise: Promise<void> | undefined;
+  // eslint-disable-next-line no-var
+  var __adarediFinanceCache:
+    | { data: FinanceTransaction[]; expiresAt: number }
+    | undefined;
 }
 
-function getDatabaseUrl(): string | null {
-  if (process.env.ADAREDI_DB_PATH) return null;
-  const url = (process.env.DATABASE_URL || "").trim();
-  return url.length > 0 && url.startsWith("mysql") ? url : null;
+const FINANCE_CACHE_TTL_MS = 30_000;
+
+function invalidateFinanceCache(): void {
+  globalThis.__adarediFinanceCache = undefined;
 }
 
 function getLocalFinancePath(): string {
@@ -163,22 +165,7 @@ function getLocalFinancePath(): string {
 }
 
 function getPool(): Pool {
-  if (!globalThis.__adarediFinancePool) {
-    const uri = getDatabaseUrl();
-    if (!uri) throw new Error("DATABASE_URL is not configured");
-    const isLocalHost = uri.includes("localhost") || uri.includes("127.0.0.1");
-    globalThis.__adarediFinancePool = mysql.createPool({
-      uri,
-      ...(isLocalHost
-        ? {}
-        : { ssl: { minVersion: "TLSv1.2", rejectUnauthorized: true } }),
-      waitForConnections: true,
-      connectionLimit: 5,
-      maxIdle: 2,
-      idleTimeout: 30_000,
-    });
-  }
-  return globalThis.__adarediFinancePool;
+  return getMysqlPool();
 }
 
 async function ensureFinanceTable(): Promise<Pool> {
@@ -250,11 +237,16 @@ function toIso(val: unknown): string {
 
 export async function listFinanceTransactions(): Promise<FinanceTransaction[]> {
   if (getDatabaseMode() === "mysql") {
+    const cached = globalThis.__adarediFinanceCache;
+    if (cached && Date.now() < cached.expiresAt) {
+      return structuredClone(cached.data);
+    }
+
     const pool = await ensureFinanceTable();
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT * FROM finance_transactions ORDER BY txn_date DESC, id DESC"
     );
-    return rows.map((r) => ({
+    const list = rows.map((r) => ({
       id: Number(r.id),
       date: normalizeDateStr(r.txn_date),
       type: String(r.type) as FinanceEntryType,
@@ -267,6 +259,11 @@ export async function listFinanceTransactions(): Promise<FinanceTransaction[]> {
       notes: r.notes ? String(r.notes) : null,
       createdAt: toIso(r.created_at),
     }));
+    globalThis.__adarediFinanceCache = {
+      data: list,
+      expiresAt: Date.now() + FINANCE_CACHE_TTL_MS,
+    };
+    return structuredClone(list);
   }
 
   const local = await readLocalFinance();
@@ -308,6 +305,7 @@ export async function createFinanceTransaction(input: {
       ]
     );
     const insertId = Number((result as { insertId?: number }).insertId ?? 0);
+    invalidateFinanceCache();
     return {
       id: insertId,
       date: input.date.slice(0, 10),
@@ -382,6 +380,7 @@ export async function updateFinanceTransaction(
       "SELECT * FROM finance_transactions WHERE id = ? LIMIT 1",
       [id]
     );
+    invalidateFinanceCache();
     if (rows.length === 0) throw new Error(`Transaction not found: ${id}`);
     const r = rows[0];
     return {
@@ -429,6 +428,7 @@ export async function toggleFinanceReconciled(
       "SELECT * FROM finance_transactions WHERE id = ? LIMIT 1",
       [id]
     );
+    invalidateFinanceCache();
     if (rows.length === 0) throw new Error(`Transaction not found: ${id}`);
     const r = rows[0];
     return {
@@ -458,6 +458,7 @@ export async function deleteFinanceTransaction(id: number): Promise<void> {
   if (getDatabaseMode() === "mysql") {
     const pool = await ensureFinanceTable();
     await pool.query("DELETE FROM finance_transactions WHERE id = ?", [id]);
+    invalidateFinanceCache();
     return;
   }
 

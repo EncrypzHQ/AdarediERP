@@ -53,6 +53,16 @@ declare global {
   var __adarediStorefrontTableReady: boolean | undefined;
   // eslint-disable-next-line no-var
   var __adarediOrdersSchemaVersion: number | undefined;
+  // eslint-disable-next-line no-var
+  var __adarediStoreCache:
+    | { data: AdarediStoreData; expiresAt: number }
+    | undefined;
+}
+
+const STORE_CACHE_TTL_MS = 30_000;
+
+export function invalidateStoreCache(): void {
+  globalThis.__adarediStoreCache = undefined;
 }
 
 function getDatabaseUrl(): string | null {
@@ -123,8 +133,11 @@ export function getMysqlPool(): Pool {
         : { ssl: { minVersion: "TLSv1.2", rejectUnauthorized: true } }),
       waitForConnections: true,
       connectionLimit: 10,
-      maxIdle: 2,
-      idleTimeout: 30_000,
+      maxIdle: 4,
+      idleTimeout: 60_000,
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 10_000,
+      connectTimeout: 10_000,
     });
   }
   return globalThis.__adarediSysMysqlPool;
@@ -459,7 +472,7 @@ export async function syncStorefrontOrders(options?: {
     !options?.force &&
     !options?.resyncMissing &&
     cached &&
-    Date.now() - cached.at < 5000
+    Date.now() - cached.at < 30_000
   ) {
     return {
       storefrontLinked: cached.storefrontLinked,
@@ -823,6 +836,10 @@ export async function syncStorefrontOrders(options?: {
       conn.release();
     }
 
+    if (importedCount > 0) {
+      invalidateStoreCache();
+    }
+
     globalThis.__adarediLastStorefrontSync = {
       at: Date.now(),
       storefrontLinked: true,
@@ -844,11 +861,24 @@ export async function syncStorefrontOrders(options?: {
   }
 }
 
-export async function readStore(): Promise<AdarediStoreData> {
+export async function readStore(options?: {
+  bypassCache?: boolean;
+}): Promise<AdarediStoreData> {
   if (getDatabaseMode() === "mysql") {
+    const cached = globalThis.__adarediStoreCache;
+    if (!options?.bypassCache && cached && Date.now() < cached.expiresAt) {
+      // Trigger throttled storefront check in background without blocking read
+      void syncStorefrontOrders().catch(() => {});
+      return structuredClone(cached.data);
+    }
+
     const pool = await ensureMysqlInit();
     await ensureOrderNoColumnAndMigration(pool);
-    await syncStorefrontOrders();
+    if (options?.bypassCache) {
+      await syncStorefrontOrders();
+    } else {
+      void syncStorefrontOrders().catch(() => {});
+    }
     const [[orderRows], [itemRows], [ruleRows]] = await Promise.all([
       pool.query<RowDataPacket[]>("SELECT * FROM orders ORDER BY created_at DESC, id DESC"),
       pool.query<RowDataPacket[]>("SELECT * FROM order_items ORDER BY id ASC"),
@@ -953,12 +983,17 @@ export async function readStore(): Promise<AdarediStoreData> {
       };
     });
 
-    return {
+    const storeData: AdarediStoreData = {
       nextOrderId: maxOrderId + 1,
       nextItemId: maxItemId + 1,
       orders,
       pricingRules,
     };
+    globalThis.__adarediStoreCache = {
+      data: storeData,
+      expiresAt: Date.now() + STORE_CACHE_TTL_MS,
+    };
+    return structuredClone(storeData);
   }
 
   const filePath = await ensureLocalFile();
@@ -983,7 +1018,7 @@ export async function mutateStore<T>(
   mutator: (data: AdarediStoreData) => T | Promise<T>
 ): Promise<T> {
   const task = writeQueue.then(async () => {
-    const data = await readStore();
+    const data = await readStore({ bypassCache: true });
     const result = await mutator(data);
 
     if (getDatabaseMode() === "mysql") {
@@ -1113,8 +1148,13 @@ export async function mutateStore<T>(
         }
 
         await conn.commit();
+        globalThis.__adarediStoreCache = {
+          data: structuredClone(data),
+          expiresAt: Date.now() + STORE_CACHE_TTL_MS,
+        };
       } catch (err) {
         await conn.rollback();
+        invalidateStoreCache();
         throw err;
       } finally {
         conn.release();
