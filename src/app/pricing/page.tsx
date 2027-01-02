@@ -17,29 +17,62 @@ function isFullCottonRule(rule: PricingRule): boolean {
 
 export default function PricingSettingsPage() {
   const [rules, setRules] = useState<PricingRule[]>([]);
+  const [costs, setCosts] = useState<Record<string, number>>({});
   const [activeTab, setActiveTab] = useState<CollectionTab>("ALL");
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
 
+  const hydrateRules = useCallback((loaded: PricingRule[]) => {
+    setRules(loaded);
+    const nextCosts: Record<string, number> = {};
+    for (const r of loaded) {
+      nextCosts[r.itemKey] = Math.max(
+        0,
+        Math.round((r.sellingPrice - r.unitProfit) * 100) / 100
+      );
+    }
+    setCosts(nextCosts);
+  }, []);
+
   const load = useCallback(async () => {
     const res = await fetch("/api/orders/pricing");
     const data = await res.json();
-    setRules(data.rules || []);
-  }, []);
+    hydrateRules(data.rules || []);
+  }, [hydrateRules]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const updateField = (
-    itemKey: string,
-    field: "sellingPrice" | "unitProfit",
-    value: string
-  ) => {
-    const num = Math.max(0, Number(value) || 0);
+  const updateSellingPrice = (itemKey: string, value: string) => {
+    const selling = Math.max(0, Number(value) || 0);
+    const cost = costs[itemKey] ?? 0;
+    const profit = Math.max(0, Math.round((selling - cost) * 100) / 100);
     setRules((prev) =>
-      prev.map((r) => (r.itemKey === itemKey ? { ...r, [field]: num } : r))
+      prev.map((r) =>
+        r.itemKey === itemKey
+          ? { ...r, sellingPrice: selling, unitProfit: profit }
+          : r
+      )
+    );
+  };
+
+  const updateCost = (itemKey: string, value: string) => {
+    const cost = Math.max(0, Number(value) || 0);
+    setCosts((prev) => ({ ...prev, [itemKey]: cost }));
+    setRules((prev) =>
+      prev.map((r) =>
+        r.itemKey === itemKey
+          ? {
+              ...r,
+              unitProfit: Math.max(
+                0,
+                Math.round((r.sellingPrice - cost) * 100) / 100
+              ),
+            }
+          : r
+      )
     );
   };
 
@@ -48,11 +81,19 @@ export default function PricingSettingsPage() {
     setSaving(true);
     setSavedMsg("");
     try {
-      const payload = rules.map((r) => ({
-        itemKey: r.itemKey,
-        sellingPrice: r.sellingPrice,
-        unitProfit: r.unitProfit,
-      }));
+      const payload = rules.map((r) => {
+        const unitCost = costs[r.itemKey] ?? Math.max(0, r.sellingPrice - r.unitProfit);
+        const unitProfit = Math.max(
+          0,
+          Math.round((r.sellingPrice - unitCost) * 100) / 100
+        );
+        return {
+          itemKey: r.itemKey,
+          sellingPrice: r.sellingPrice,
+          unitCost,
+          unitProfit,
+        };
+      });
       const res = await fetch("/api/orders/pricing", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -60,8 +101,8 @@ export default function PricingSettingsPage() {
       });
       if (res.ok) {
         const data = await res.json();
-        setRules(data.rules || []);
-        setSavedMsg("Profit & selling price rules saved successfully!");
+        hydrateRules(data.rules || []);
+        setSavedMsg("Selling prices, costs, and calculated profits saved successfully!");
       }
     } finally {
       setSaving(false);
@@ -82,7 +123,7 @@ export default function PricingSettingsPage() {
       const res = await fetch("/api/orders/pricing/reset", { method: "POST" });
       if (res.ok) {
         const data = await res.json();
-        setRules(data.rules || []);
+        hydrateRules(data.rules || []);
         setSavedMsg("Pricing rules restored to factory defaults.");
       }
     } finally {
@@ -145,7 +186,7 @@ export default function PricingSettingsPage() {
         <div>
           <h1 className="text-2xl font-bold text-ink">Profit Settings</h1>
           <p className="text-xs text-muted mt-0.5">
-            Configure selling prices and unit profit margins for 100% Full Cotton (FC-), Twill Cotton (TC-), and Extra Pillowcases
+            Enter Selling Price and Cost for 100% Full Cotton (FC-), Twill Cotton (TC-), and Extra Pillowcases — Profit is calculated automatically
           </p>
         </div>
         <div className="flex gap-2">
@@ -244,17 +285,23 @@ export default function PricingSettingsPage() {
                     <th className="px-4 py-3 font-semibold">Item / Size</th>
                     <th className="px-4 py-3 font-semibold">Key</th>
                     <th className="px-4 py-3 font-semibold">Selling Price (LKR)</th>
-                    <th className="px-4 py-3 font-semibold">Unit Profit (LKR)</th>
-                    <th className="px-4 py-3 font-semibold">Est. Cost</th>
+                    <th className="px-4 py-3 font-semibold">Cost (LKR)</th>
+                    <th className="px-4 py-3 font-semibold">Calculated Profit</th>
                     <th className="px-4 py-3 font-semibold text-right">Margin</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-sand/60">
                   {section.items.map((r) => {
-                    const cost = Math.max(0, r.sellingPrice - r.unitProfit);
+                    const cost =
+                      costs[r.itemKey] ??
+                      Math.max(0, r.sellingPrice - r.unitProfit);
+                    const calculatedProfit = Math.max(
+                      0,
+                      Math.round((r.sellingPrice - cost) * 100) / 100
+                    );
                     const margin =
                       r.sellingPrice > 0
-                        ? Math.round((r.unitProfit / r.sellingPrice) * 100)
+                        ? Math.round((calculatedProfit / r.sellingPrice) * 100)
                         : 0;
                     return (
                       <tr key={r.itemKey} className="hover:bg-oat/40">
@@ -270,7 +317,7 @@ export default function PricingSettingsPage() {
                             min="0"
                             value={r.sellingPrice}
                             onChange={(e) =>
-                              updateField(r.itemKey, "sellingPrice", e.target.value)
+                              updateSellingPrice(r.itemKey, e.target.value)
                             }
                             className="erp-input py-1.5 w-32 font-mono text-xs"
                           />
@@ -279,15 +326,15 @@ export default function PricingSettingsPage() {
                           <input
                             type="number"
                             min="0"
-                            value={r.unitProfit}
+                            value={cost}
                             onChange={(e) =>
-                              updateField(r.itemKey, "unitProfit", e.target.value)
+                              updateCost(r.itemKey, e.target.value)
                             }
                             className="erp-input py-1.5 w-32 font-mono text-xs"
                           />
                         </td>
-                        <td className="px-4 py-3 font-mono text-muted">
-                          {formatLKR(cost)}
+                        <td className="px-4 py-3 font-mono font-bold text-emerald-700">
+                          {formatLKR(calculatedProfit)}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <Badge tone={margin >= 50 ? "emerald" : "amber"}>

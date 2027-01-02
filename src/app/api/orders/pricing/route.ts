@@ -23,7 +23,8 @@ const updateRuleSchema = z.array(
   z.object({
     itemKey: z.string().min(1),
     sellingPrice: z.coerce.number().min(0),
-    unitProfit: z.coerce.number().min(0),
+    unitCost: z.coerce.number().min(0).optional(),
+    unitProfit: z.coerce.number().min(0).optional(),
   })
 );
 
@@ -46,7 +47,13 @@ export async function PUT(req: NextRequest) {
         );
         if (rule) {
           rule.sellingPrice = upd.sellingPrice;
-          rule.unitProfit = upd.unitProfit;
+          rule.unitProfit =
+            upd.unitCost !== undefined
+              ? Math.max(
+                  0,
+                  Math.round((upd.sellingPrice - upd.unitCost) * 100) / 100
+                )
+              : Math.max(0, upd.unitProfit ?? rule.unitProfit);
           rule.updatedAt = now;
         }
       }
